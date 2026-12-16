@@ -4,7 +4,7 @@ import {createCharges} from './charge.js';
 import {createCinematic} from './cinematic.js';
 import {match, tick, press, rush, clamp, onlineMatch, exchange, receive, positions, motion, takeOnlineShot, SPECIAL_COST, RUSH_COST, canSuper} from './engine.js';
 import {openRoom} from './rooms.js';
-import {menu,levelPicker,btn,link,modal,help,hud,util,movement,multiplayer,formatPicker,connectionPicker,connectionNote,linkLabel} from './ui.js';
+import {DEFAULT_QUICK_LEVEL,menu,levelPicker,btn,link,modal,help,hud,util,movement,multiplayer,formatPicker,connectionPicker,connectionNote,linkLabel} from './ui.js';
 
 const blank=()=>[{x:0,y:0},{x:0,y:0}];
 // Use the full width and depth of the target even on a round thumbstick.
@@ -66,7 +66,7 @@ export function mount(root, { localRooms = false } = {}){
  let buttons=touch||innerWidth<710;
  let cup=false,cupStage=0,singles=false;
  // Keep the quick match independent of room, cup and shared-screen choices.
- let quickSingles=false,quickLevel=1;
+ let quickSingles=false,quickLevel=DEFAULT_QUICK_LEVEL;
  try{
   const saved=JSON.parse(localStorage.getItem('rush.quick'));
   quickSingles=saved?.singles===true;

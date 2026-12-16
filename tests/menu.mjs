@@ -4,7 +4,9 @@ import {menu,levelPicker,formatPicker,help,hud,multiplayer,connectionPicker,link
 
 import {onlineMatch} from '../game/engine.js';
 
-assert.match(menu(),/Jugar vs CPU<small>Dobles · Normal/);
+assert.match(menu(),/Jugar vs CPU<small>Dobles · Difícil/);
+assert.match(menu(true),/Singles · Difícil/);
+assert.match(levelPicker(),/aria-pressed="true" data-act="lvl2">Difícil/);
 assert.deepEqual([...menu().matchAll(/data-act="([^"]+)"/g)].map(m=>m[1]),
   ['quick','solo','multi','cupSetup','help']);
 assert.match(menu(),/aria-label="Ajustes de partido" aria-haspopup="dialog"/);

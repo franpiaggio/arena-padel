@@ -23,7 +23,8 @@ export const btn=(id,title,symbol='',kind='')=>'<button data-act="'+id+'" class=
 export const util=(id,label,symbol)=>'<button class="util" data-act="'+id+'" title="'+label+'" aria-label="'+label+'">'+icon(symbol)+'</button>';
 export const link=(id,label,symbol='')=>'<button class="link" data-act="'+id+'">'+(symbol?icon(symbol):'')+label+'</button>';
 const levels=['Fácil','Normal','Difícil'];
-export function menu(singles=false,level=1){
+export const DEFAULT_QUICK_LEVEL=2;
+export function menu(singles=false,level=DEFAULT_QUICK_LEVEL){
  const summary=(singles?'Singles':'Dobles')+' · '+levels[level];
  const play='<button data-act="quick" class="btn primary"><span>'+icon('play')+'<b>Jugar vs CPU<small>'+summary+'</small></b></span></button>';
  const settings='<button data-act="solo" class="btn adjust" aria-label="Ajustes de partido" aria-haspopup="dialog"><span>'+icon('sliders')+'<small>Ajustes</small></span></button>';
@@ -32,7 +33,7 @@ export function menu(singles=false,level=1){
   btn('multi','Multijugador','people')+
   '<div class="menu-links">'+link('cupSetup','Copa Arena','trophy')+link('help','Cómo jugar','help')+'</div></nav></section>';
 }
-export function levelPicker(level){
+export function levelPicker(level=DEFAULT_QUICK_LEVEL){
  return '<div class="movement difficulty"><h3>Dificultad</h3><div class="choice" role="group" aria-label="Dificultad">'+
   levels.map((label,i)=>'<button type="button" aria-pressed="'+(level===i)+'" data-act="lvl'+i+'">'+label+'</button>').join('')+
   '</div></div>';

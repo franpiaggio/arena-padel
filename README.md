@@ -20,7 +20,7 @@
 
 Elegí **Singles · 1 vs 1** para cubrir vos solo una cancha más angosta o **Dobles · 2 vs 2** para jugar en pareja. El saque rota entre los jugadores y se hace en diagonal. Para ganar necesitás llegar a siete con dos de ventaja.
 
-- **Jugar vs CPU** — Arrancá con un toque. El primer partido es de dobles en dificultad normal. En **Ajustes** podés cambiar el formato, la dificultad y el movimiento. El navegador recuerda tu selección.
+- **Jugar vs CPU** — Arrancá con un toque. Por defecto jugás dobles en nivel Difícil. En **Ajustes** podés cambiar el formato, la dificultad y el movimiento. El navegador recuerda tu selección.
 - **Copa Arena** — Ganá tres partidos seguidos en singles o dobles. La dificultad sube en cada ronda.
 - **Multijugador → Misma pantalla** — En singles, J1 juega abajo y J2 arriba. En dobles pueden jugar juntos contra la CPU o enfrentarse con un compañero automático por lado.
 - **Dos dispositivos** — Abrí [Salas online](https://padel-rush-arcade.fpiaggio.chatgpt.site/#multijugador), elegí **Crear sala** y seleccioná el formato. Compartí el enlace o el código. La invitación dura cinco minutos.
