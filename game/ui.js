@@ -42,6 +42,22 @@ export function movement(assists,count=1){
  for(let i=0;i<count;i++)html+='<div class="setting">'+(count===2?'<b>J'+(i+1)+'</b>':'')+'<div class="choice" role="group" aria-label="Movimiento'+(count===2?' J'+(i+1):'')+'">'+['Manual','Asistido'].map((label,v)=>'<button type="button" aria-pressed="'+(assists[i]===!!v)+'" data-act="move'+i+v+'">'+label+'</button>').join('')+'</div></div>';
  return html+'</div>';
 }
+export function connectionNote(direct){
+ return direct?'Compartís tu IP con tu rival. Si la conexión directa falla, se usa el servidor.':
+   'Todo pasa por el servidor. Tu rival no ve tu IP.';
+}
+export function connectionPicker(direct){
+ return '<div class="connection"><h3>Conexión</h3><div class="choice" role="group" aria-label="Conexión" aria-describedby="connection-note">'+
+   '<button type="button" data-act="direct" aria-pressed="'+direct+'">Directa</button>'+
+   '<button type="button" data-act="relay" aria-pressed="'+!direct+'">Servidor</button></div>'+
+   '<p id="connection-note" aria-live="polite">'+connectionNote(direct)+'</p></div>';
+}
+export function linkLabel({mode,ms}){
+ if(mode==='connecting')return 'Conectando…';
+ const label=mode==='direct'?'Directa':'Servidor';
+ return label+(Number.isFinite(ms)&&ms>=0?' '+Math.round(ms)+' ms':'');
+}
+
 export function help(local,touch,cooperative=false,singles=null){
  const k=local?'<div class="keys"><b>J1</b> '+key('WASD')+' '+key('F')+' '+key('G')+' '+key('Q')+'</div><div class="keys"><b>J2</b> '+key('↑←↓→')+' '+key('K')+' '+key('L')+' '+key('O')+'</div>':'<div class="keys">'+key('↑←↓→')+' o '+key('WASD')+'</div><div class="keys">'+key('Espacio')+' Golpe '+key('Shift')+' Globo</div><div class="keys">'+key('Q')+' Turbo</div>';
  const steer=touch?'Usá la palanca o arrastrá el dedo sobre la cancha.':'Movete con el teclado o arrastrá el mouse en la cancha.';
@@ -64,8 +80,9 @@ export function hud(mode,buttons,singles=false){
  const coop=mode==='coop',local=mode==='local'||coop;
  const k=local?'<span><b>J1</b> '+key('WASD')+' '+key('F')+' Golpe '+key('G')+' Globo '+key('Q')+' Turbo</span><span><b>J2</b> '+key('↑←↓→')+' '+key('K')+' Golpe '+key('L')+' Globo '+key('O')+' Turbo</span>':'<span>'+key('↑←↓→')+' Mover</span><span>'+key('Espacio')+' Golpe</span><span>'+key('Shift')+' Globo</span><span>'+key('Q')+' Turbo</span>';
  const left=coop?'J1+J2':local?'J1':singles?'VOS':'DÚO',right=coop||mode==='solo'?'CPU':local?'J2':'RIVAL';
+ const route=mode==='online'?'<span id="route"></span>':'';
  const meter=i=>'<div class="energy p'+i+'" id="energy'+i+'" aria-label="Energía de jugador '+(i+1)+'"><span>⚡</span><div class="meter"><i></i></div><em>42</em></div>';
- return '<div class="score"><span class="p0"><i></i>'+left+'</span><b id="a">0</b><em>·</em><b id="b">0</b><span class="p1">'+right+'<i></i></span></div><div class="rallybar">'+meter(0)+(local?meter(1):'')+'<span id="rally"></span></div><div id="shotcall"></div><div id="notice"></div>'+(buttons?pad(0)+(local?pad(1):''):'<div class="bindings">'+k+'</div>')
+ return '<div class="score"><span class="p0"><i></i>'+left+'</span><b id="a">0</b><em>·</em><b id="b">0</b><span class="p1">'+right+'<i></i></span></div><div class="rallybar">'+meter(0)+(local?meter(1):'')+'<span id="rally"></span>'+route+'</div><div id="shotcall"></div><div id="notice"></div>'+(buttons?pad(0)+(local?pad(1):''):'<div class="bindings">'+k+'</div>')
 }
 
 // GitHub Pages serves the local modes. Online matches use the hosted game.

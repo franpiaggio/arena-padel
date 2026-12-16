@@ -8,14 +8,15 @@
   },
   "scripts": {
     "start": "node scripts/serve.mjs",
-    "test": "node --test tests/arcade.mjs tests/charge.mjs tests/cinematic.mjs tests/doubles.mjs tests/footwork.mjs tests/power.mjs tests/static.mjs tests/placement.mjs tests/singles.mjs tests/menu.mjs",
+    "test": "node --test tests/arcade.mjs tests/charge.mjs tests/cinematic.mjs tests/doubles.mjs tests/footwork.mjs tests/power.mjs tests/static.mjs tests/placement.mjs tests/singles.mjs tests/menu.mjs tests/peer.mjs tests/motion.mjs tests/input.mjs",
     "test:network": "node tests/network.mjs",
     "test:balance": "node tests/balance.mjs",
     "test:reach": "node tests/reachability.mjs",
     "test:difficulty": "node tests/difficulty.mjs",
     "start:rooms": "node scripts/serve.mjs --rooms",
     "test:rooms": "node tests/rooms.mjs",
-    "test:singles": "node tests/balance.mjs game/engine.js 100 manual mix singles"
+    "test:singles": "node tests/balance.mjs game/engine.js 100 manual mix singles",
+    "test:latency": "node tests/latency.mjs && node tests/direct.mjs"
   },
   "repository": {
     "type": "git",

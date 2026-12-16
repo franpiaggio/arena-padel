@@ -1,13 +1,15 @@
-import {press,rush,tick,onlineMatch,exchange,receive,positions,SPECIAL_COST,canSuper} from '../game/engine.js';
+import {press,rush,tick,onlineMatch,exchange,receive,positions,motion,takeOnlineShot,SPECIAL_COST,canSuper} from '../game/engine.js';
 import assert from 'node:assert/strict';
 import {createCinematic} from '../game/cinematic.js';
 const count=Number(process.argv[2]||160);
+const fast=process.argv[3]==='fast';
+
 for(const singles of [false,true]){
 let seed=414;Math.random=()=> (seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296;
 let hits=0,pts=0,glass=0,smashes=0,serves=0,charged=0,styles=new Set();
 const roles=[0,0,0,0];
 for(let trial=0;trial<count;trial++){
- const pair=[onlineMatch(false,[!!(trial%2),false],singles),onlineMatch(true,[!!(trial%3),false],singles)],mail=[[],[]],lag=()=>Math.floor(4+Math.random()*30),ready=[false,false];
+ const pair=[onlineMatch(false,[!!(trial%2),false],singles),onlineMatch(true,[!!(trial%3),false],singles)],mail=[[],[]],lag=()=>fast?Math.floor(1+Math.random()*4):Math.floor(4+Math.random()*30),ready=[false,false];
  for(const g of pair){
   assert.equal(g.players.length,singles?2:4);
   assert.equal(positions(g).length,singles?2:4);
@@ -36,6 +38,7 @@ for(let trial=0;trial<count;trial++){
     const p=g.players[0],aim=Math.random()*2-1;
     if(canSuper(g,p)&&p.ready&&Math.random()<.4)rush(g,0,aim,0);
     else press(g,0,Math.random()<.26,aim,power(),Math.random()<.35?-1:Math.random()<.4?1:0);ready[i]=false;
+    if(fast&&takeOnlineShot(g,0))post(i,exchange(g));
    }
    acc[i]+=cine[i].advance(g,1/120);
    while(acc[i]>=1/120){
@@ -45,7 +48,11 @@ for(let trial=0;trial<count;trial++){
     if(own&&((g.phase==='play'&&g.receiver===1)||g.phase==='point'||g.phase==='end'))post(i,exchange(g));
     if(cine[i].observe(g)){acc[i]=0;break}
    }
-   if(k%19===0&&g.phase!=='end')post(i,{kind:'pos',pair:positions(g),point:g.score[0]+g.score[1]});
+   if(k%(fast?2:19)===0&&g.phase!=='end'){
+    const speed=fast?motion(g):undefined;
+    if(speed)assert(speed.every(x=>Number.isFinite(x)&&Math.abs(x)<=16));
+    post(i,{kind:'pos',pair:positions(g),motion:speed,point:g.score[0]+g.score[1]});
+   }
   }
   if(pair.every(g=>g.phase==='end'))break;
  }

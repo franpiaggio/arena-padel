@@ -7,6 +7,18 @@ export function createRelay() {
   const sql = new DatabaseSync(':memory:');
   sql.exec(readFileSync(new URL('schema.sql', import.meta.url), 'utf8'));
   const db = {
+    // Match D1's batched transaction semantics, including read-after-write.
+    batch(statements) {
+      sql.exec('BEGIN');
+      try {
+        const result = statements.map(stmt => stmt.all());
+        sql.exec('COMMIT');
+        return result;
+      } catch (error) {
+        sql.exec('ROLLBACK');
+        throw error;
+      }
+    },
     prepare(query) {
       return {
         bind(...args) {

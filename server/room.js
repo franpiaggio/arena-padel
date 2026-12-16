@@ -85,23 +85,52 @@ export async function handleRoom(request, db) {
     }
 
     if (op === "poll") {
-      if (ping) {
-        await db.prepare(
-          `UPDATE relay_rooms SET ${self}_seen=? WHERE code=? AND ${self}_key=? AND closed=0 AND expires>?`
-        ).bind(now, code, key, now).run()
+      const v2 = data.v === 2
+      const writes = []
+      if (ping) writes.push(db.prepare(
+        `UPDATE relay_rooms SET ${self}_seen=? WHERE code=? AND ${self}_key=? AND closed=0 AND expires>?`
+      ).bind(now, code, key, now))
+      if (v2 && data.motion != null) {
+        const pos = data.motion
+        if (pos.kind !== "pos" || !Number.isSafeInteger(pos._p) || pos._p <= 0 ||
+            !Number.isSafeInteger(pos.point) || pos.point < 0 ||
+            !Array.isArray(pos.pair) || ![2, 4].includes(pos.pair.length) ||
+            !pos.pair.every((x, i) => Number.isFinite(x) && (i % 2 ? x >= 0 && x <= 10 : Math.abs(x) <= 5)) ||
+            (pos.motion !== undefined && (!Array.isArray(pos.motion) || pos.motion.length !== pos.pair.length ||
+              !pos.motion.every(x => Number.isFinite(x) && Math.abs(x) <= 16)))) return invalid()
+        const json = JSON.stringify(pos)
+        if (new TextEncoder().encode(json).length > 1024) return invalid()
+        // One replaceable slot per player. Compare in SQLite, not the worker:
+        // concurrent polls may complete in the opposite order from their sends.
+        writes.push(db.prepare(
+          `INSERT INTO relay_packets(code,sender,seq,payload)
+           SELECT code,?,-1,? FROM relay_rooms
+           WHERE code=? AND ${self}_key=? AND expires>? AND closed=0 AND guest_key IS NOT NULL
+             AND EXISTS(SELECT 1 FROM relay_packets WHERE code=relay_rooms.code AND sender=0 AND seq=0)=?
+           ON CONFLICT(code,sender,seq) DO UPDATE SET payload=excluded.payload
+           WHERE json_extract(relay_packets.payload,'$._p') < ?`
+        ).bind(side, json, code, key, now, pos.pair.length === 2 ? 1 : 0, pos._p))
       }
-      const {results} = await db.prepare(
+      // Read the opponent's latest position in the same query as their events.
+      // Legacy polls only see the original positive-sequence event stream.
+      const query = db.prepare(
         `SELECT r.guest_key IS NOT NULL AS joined, r.closed, r.${other}_seen AS lastSeen, p.seq, p.payload
+                ${v2 ? ", m.payload AS motion" : ""}
          FROM relay_rooms r LEFT JOIN relay_packets p ON p.code=r.code AND p.sender=? AND p.seq>?
+         ${v2 ? "LEFT JOIN relay_packets m ON m.code=r.code AND m.sender=? AND m.seq=-1" : ""}
          WHERE r.code=? AND r.${self}_key=? AND r.expires>? ORDER BY p.seq LIMIT 8`
-      ).bind(1-side, seq, code, key, now).all()
+      ).bind(1-side, seq, ...(v2 ? [1-side] : []), code, key, now)
+      const {results} = writes.length
+        ? (await db.batch([...writes, query]))[writes.length]
+        : await query.all()
       const first = results[0]
       if (!first) return gone()
       const packets = results.filter(row => row.seq !== null).map(row => [row.seq, JSON.parse(row.payload)])
       return reply({
         joined: !!first.joined,
         ended: !!first.closed || (!!first.joined && first.lastSeen < now - 25000),
-        packets
+        packets,
+        ...(v2 ? {v:2, motion:first.motion ? JSON.parse(first.motion) : null} : {})
       })
     }
     return invalid()

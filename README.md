@@ -24,6 +24,15 @@ Elegí **Singles · 1 vs 1** para cubrir vos solo una cancha más angosta o **Do
 - **Multijugador → Misma pantalla** — En singles, J1 juega abajo y J2 arriba. En dobles pueden jugar juntos contra la CPU o enfrentarse con un compañero automático por lado.
 - **Dos dispositivos** — Abrí [Salas online](https://padel-rush-arcade.fpiaggio.chatgpt.site/#multijugador), elegí **Crear sala** y seleccioná el formato. Compartí el enlace o el código. La invitación dura cinco minutos.
 
+## Cómo bajar la demora online
+
+En **Crear sala** y **Unirme a sala**, ambos jugadores pueden elegir la conexión. La preferencia queda guardada en cada dispositivo.
+
+- **Directa** intenta unir a los dos navegadores por WebRTC. Conviene para jugar con amigos. Tu rival puede conocer tu dirección IP. No se pide acceso a la cámara ni al micrófono.
+- **Servidor** mantiene la IP oculta para el rival. Si cualquiera de los dos elige esta opción, el juego evita iniciar la conexión directa. También se usa automáticamente cuando la red bloquea WebRTC o se corta la comunicación entre jugadores.
+
+Junto a la energía se ve la ruta activa. En Directa, los milisegundos miden la ida y vuelta hasta tu rival. En Servidor, miden la ida y vuelta de tu dispositivo al servidor. La entrega del golpe en la otra pantalla también depende de la red del rival.
+
 ## Tres botones
 
 | Acción | Un jugador | J1 local | J2 local |
@@ -62,6 +71,7 @@ El [motor](game/engine.js) avanza 120 veces por segundo. La [escena](game/scene.
 | Comando | Qué comprueba |
 | --- | --- |
 | `npm test` | Controles, carga, golpes, desplazamiento, singles, dobles, cámara lenta y archivos estáticos |
+| `npm run test:latency` | Demora con ambas rutas, pérdida de confirmación y caída en mitad de un golpe (Node.js 22.13+) |
 | `npm run test:network` | 160 partidos por formato entre clientes simulados con latencia |
 | `npm run test:rooms` | Creación, conexión, envío y cierre de una sala con SQLite |
 | `npm run test:balance` | Tres perfiles de juego contra tres dificultades en dobles |

@@ -1,5 +1,38 @@
 # Cómo se calibró Arena Padel
 
+## Respuesta online · v10
+
+La ruta directa usa canales de datos WebRTC. El canal de golpes mantiene el orden y confirma los mensajes. El de movimiento prioriza la posición más reciente, hasta unas 60 veces por segundo. Si la pelota ya está al alcance, la entrada del jugador envía la devolución en ese instante. Si se anticipa, el motor conserva la ventana normal de contacto.
+
+Para usar la ruta directa, los dos jugadores tienen que elegirla. Se consulta [STUN de Cloudflare](https://developers.cloudflare.com/realtime/turn/) y la sala intercambia la negociación cifrada con claves efímeras. La IP puede quedar visible para el rival. La opción Servidor de cualquiera de los jugadores evita iniciar WebRTC en ambos clientes. El servidor conserva el código de sala y el control de vencimiento en los dos modos.
+
+### Entrega de un golpe
+
+El banco de pruebas ejecuta dos clientes y el servidor SQLite local. Simula la red y el reloj. Cada fila de HTTP incluye 131 golpes en dos minutos con la misma secuencia de movimientos. El tiempo se mide entre el envío de un golpe y su recepción lógica por el otro cliente, antes del siguiente fotograma.
+
+| Conexión simulada | Media anterior | Media actual | Percentil 95 anterior | Percentil 95 actual |
+| --- | ---: | ---: | ---: | ---: |
+| 80 ms de ida y vuelta por cliente al servidor | 158,3 ms | 114,5 ms | 217 ms | 146 ms |
+| 200 ms de ida y vuelta por cliente al servidor | 404,4 ms | 253,8 ms | 551 ms | 304 ms |
+
+En la prueba directa se fijó un tránsito de **10 a 30 ms de ida entre pares**. De 262 golpes, la mediana de entrega fue de 20 ms y el percentil 95 de 29 ms. La conexión directa solo usó HTTP para mantener la sala durante el juego, unas 0,5 consultas por segundo entre los dos participantes. La distancia y las redes reales de los jugadores pueden cambiar tanto la demora como la ruta disponible.
+
+Se probaron cuatro cortes, dos en pleno envío y dos con pérdida de la confirmación. Los 84 golpes de esas pruebas llegaron una sola vez. También se jugaron 600 partidos con actualizaciones rápidas y 600 con latencia variable, repartidos en partes iguales entre singles y dobles. Los marcadores coincidieron.
+
+### Reproducir las mediciones
+
+Con Node.js 22.13 o superior, desde la raíz del repo, ejecutá las pruebas locales. Para comparar con la versión anterior, pasale a `latency.mjs` la carpeta del [código de v9](https://github.com/franpiaggio/arena-padel/tree/263543b6e6cc862b3a55f43d3017570a3ed7edc7) en lugar del punto. El período de 156 ms fija el mismo tráfico de prueba en ambas versiones. La prueba con 32 ms conserva únicamente la posición más reciente antes de enviar cada consulta HTTP.
+
+```bash
+npm test
+npm run test:rooms
+node tests/latency.mjs . 120 156 80,200
+node tests/latency.mjs . 120 32 80,200
+node tests/direct.mjs
+node tests/network.mjs 300
+node tests/network.mjs 300 fast
+```
+
 ## Singles y dobles · v9
 
 En **Normal**, el perfil intermedio ganó el 53 % de los puntos en singles y el 52 % en dobles. Casi la mitad de los partidos se definieron por la diferencia mínima de dos puntos. La cancha individual mide 7,2 × 20 en el motor y la de dobles 10 × 20. La anchura elegida permite cubrir los laterales en solitario y mantiene el valor de abrir ángulos.

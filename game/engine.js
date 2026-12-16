@@ -5,6 +5,7 @@ export const side=i=>(i&1)?-1:1;
 export const SHOTS={serve:'Saque',drive:'Drive',volley:'Volea',lob:'Globo',chiquita:'Chiquita',bandeja:'Bandeja',vibora:'Víbora',smash:'Remate',glass:'Salida de pared',rush:'Remate turbo'};
 const shotNames=Object.keys(SHOTS);
 export const RUSH_COST=28, SPECIAL_COST=100;
+const TAP_WINDOW=.43;
 const G=13.8, rand=()=>Math.random()*2-1, ids=[0,1,2,3];
 export const SINGLES_HALF=3.6;
 const doublesTeams=[[0,2],[1,3]],singlesTeams=[[0],[1]];
@@ -196,7 +197,7 @@ function plan(g){
  const miss=opponent?d.error+(risk+fatigue)*(g.singles&&g.level===2?.49:1.12-.20*g.level):.035+risk*.30+fatigue*.3;
  g.miss=cover.bot&&g.mode!=='demo'&&!g.ball.serve&&Math.random()<Math.min(.86,miss);
  g.aiHit=(g.target?.t??1)-.034+(opponent?rand()*d.wobble*.13:0);
- const rivals=g.teams[1-team].map(i=>g.players[i]);
+ const rivals=opponents(g,team);
  g.lob=Math.random()<(rivals.some(p=>Math.abs(p.y)<4.0)?.45:.075);
 }
 function range(b,p){
@@ -215,8 +216,13 @@ export function inReach(g,id){
  return g.phase==='play'&&g.receiver===p.team&&b.y*side(id)>.06&&b.z>.075&&b.z<(p.control>=0?2.79:2.68)&&
   (!b.serve||!!b.bounces&&id===g.returner)&&range(b,p)<1;
 }
+// Keep the CPU's original read of the opposite team independent of the
+// latency compensation used to draw an online opponent.
+function opponents(g,team){
+ return g.teams[1-team].map(i=>g.players[i].read||g.players[i]);
+}
 function aimCPU(g,p,lob){
- const rival=1-p.team, pair=g.teams[rival].map(i=>g.players[i]);
+ const pair=opponents(g,p.team);
  const active=p.team===1&&g.mode!=='local',level=active?g.level:1,d=difficulty(g,level);
  // Work the open lane, mixing in lobs behind the player at the net.
  const space=x=>Math.min(...pair.map(r=>Math.hypot((r.x-x)*1.1,(Math.abs(r.y)-7)*.45)));
@@ -235,7 +241,7 @@ function aimCPU(g,p,lob){
 function addEnergy(g,p,delta){p.energy=clamp(p.energy+delta,0,100);g.energy[p.id]=p.energy}
 function cpuShot(g,p,q){
  const b=g.ball,level=p.team===1&&g.mode!=='local'?g.level:1;
- const rivals=g.teams[1-p.team].map(i=>g.players[i]);
+ const rivals=opponents(g,p.team);
  const net=rivals.filter(r=>Math.abs(r.y)<4.7).length;
  const attack=g.singles&&level===2;
  if(p.energy>=SPECIAL_COST&&q>.56&&b.z>.65&&Math.abs(p.y)<(attack?6.35:5.6)&&Math.random()<(attack?0.53:[.08,.17,.37][level]))return 'rush';
@@ -358,7 +364,21 @@ export function press(g,control,lob=false,aim=0,power=0,depthIntent=0){
   return;
  }
  if(p.team!==g.receiver||p.swing>0)return;
- p.tap=.43;p.queuedPower=lob===true||lob==='lob'||lob==='tactic'?0:normalizePower(power);p.queuedLob=lob;p.queuedAim=clamp(aim,-1,1);p.queuedDepth=clamp(depthIntent,-1,1);
+ p.tap=TAP_WINDOW;p.queuedPower=lob===true||lob==='lob'||lob==='tactic'?0:normalizePower(power);p.queuedLob=lob;p.queuedAim=clamp(aim,-1,1);p.queuedDepth=clamp(depthIntent,-1,1);
+}
+// Called from the input event. When the ball is already playable, the far
+// device can start receiving a shot immediately, before the next frame.
+// Early swings still go through the normal fixed-step contact buffer.
+export function takeOnlineShot(g,control) {
+ if(g.mode!=='online'||g.phase!=='play'||g.receiver!==0)return false;
+ const p=g.players.find(p=>p.control===control);
+ if(!p||p.swing>0||p.tap!==TAP_WINDOW||!inReach(g,p.id))return false;
+ const q=contactQuality(g,p,0);
+ hit(g,p.id,p.queuedLob,p.queuedAim,q,p.queuedPower,p.queuedDepth);
+ return true;
+}
+function contactQuality(g,p,buffered) {
+ return clamp(1-Math.max(0,buffered-.085)*1.8-Math.max(0,range(g.ball,p)-.45)*.91-(p.dash>0?.10:0),0,1);
 }
 export function canSuper(g,p){return !!(g&&p&&g.phase==='play'&&p.energy>=SPECIAL_COST&&p.team===g.receiver&&!p.swing&&!p.dash&&range(g.ball,p)<1.7&&g.ball.z<3.1&&(!g.ball.serve||g.ball.bounces))}
 export function rush(g,control,x=0,y=0){
@@ -392,6 +412,28 @@ function velocity(p,dx,dy,speed,dt,direct){
  p.vx+=(dx*rate-p.vx)*k;p.vy+=(dy*rate-p.vy)*k;
  p.x+=p.vx*dt;p.y+=p.vy*dt;
 }
+function followRemote(g,p,dt){
+ const n=p.net;
+ if(!n||dt<=0){p.vx=p.vy=0;return}
+ if(p.read){
+  const r=p.read;
+  velocity(r,n.x-r.x,n.y-r.y,10,dt,false);
+  confine(g,r);
+ }
+ // A short feed-forward step compensates for the ease-in, without adding
+ // an interpolation buffer. Stop projecting after a lost or stale update.
+ const age=g.t-n.t, tau=n.tau;
+ const lead=Math.min(n.limit,age+tau-dt/2)*clamp((.30-age)/.09,0,1);
+ let dx=n.x+n.vx*lead-p.x,dy=n.y+n.vy*lead-p.y;
+ // Never coast through a reversal when a snapshot supersedes the old run.
+ if(n.reverseX&&age<.12&&dx*n.vx<0)dx=0;else n.reverseX=false;
+ if(n.reverseY&&age<.12&&dy*n.vy<0)dy=0;else n.reverseY=false;
+ const distance=Math.max(.001,Math.hypot(dx,dy));
+ const speed=clamp(Math.max(Math.hypot(n.vx,n.vy),8+distance*5),11,16);
+ const blend=Math.min(1-Math.exp(-dt/tau),speed*dt/distance);
+ p.vx=dx*blend/dt;p.vy=dy*blend/dt;
+ p.x+=p.vx*dt;p.y+=p.vy*dt;
+}
 function movePlayer(g,p,dt,controls){
  const dir=side(p.id),me=p.team===g.receiver,serve=g.phase==='serve';
  const human=p.control>=0,inp=human?controls?.[p.control]:null;
@@ -406,8 +448,7 @@ function movePlayer(g,p,dt,controls){
  if(human&&(!g.assists[p.control]||steering||p.override>0||serve)){
   velocity(p,h,v,8.65*(1-.32*p.charge)*(p.recover>0?.72:1)*(me&&p.retreat&&v*dir>0?p.retreatRate:1),dt,true);
  }else if(p.remote){
-  if(p.net)velocity(p,p.net.x-p.x,p.net.y-p.y,10,dt,false);
-  else p.vx=p.vy=0;
+  followRemote(g,p,dt);
  }else if(!serve){
   let tx=p.lane*2.33,ty=dir*6.23,speed=5.55;
   const mate=g.players[p.id^2];
@@ -476,8 +517,8 @@ function contact(g,p,dt){
  }
  p.tap-=dt;
  if(p.ready){
-  const buffered=.43-p.tap;
-  const q=clamp(1-Math.max(0,buffered-.085)*1.8-Math.max(0,range(g.ball,p)-.45)*.91-(p.dash>0?.10:0),0,1);
+  const buffered=TAP_WINDOW-p.tap;
+  const q=contactQuality(g,p,buffered);
   if(!g.assists[p.control]||!designated||due<.08||g.ball.glass||p.tap<=dt)hit(g,p.id,p.queuedLob,p.queuedAim,q,p.queuedPower,p.queuedDepth);
  }else if(p.tap<=0){p.swing=.54;p.high=false;sound(g,'miss',p.x,p.y,1)}
 }
@@ -515,23 +556,47 @@ export function tick(g,dt,controls){
 export function positions(g){
  return g.teams[0].flatMap(i=>[g.players[i].x,g.players[i].y].map(x=>Math.round(x*100)/100));
 }
+// Same ordering as positions(). A player holding a stick against the
+// glass is stationary in that direction, even if the stick stays down.
+export function motion(g){
+ return g.teams[0].flatMap(i=>{
+  const p=g.players[i],next={id:i,lane:p.lane,x:p.x+p.vx/120,y:p.y+p.vy/120};
+  confine(g,next);
+  return [Math.round((next.x-p.x)*1200)/10,Math.round((next.y-p.y)*1200)/10];
+ });
+}
 export function exchange(g){
  if(g.phase==='point'||g.phase==='end')return {kind:'point',winner:g.point,reason:g.reason};
  const {x,y,z,vx,vy,vz,serve,smash,from,style}=g.ball, p=g.players[g.lastId];
  return {kind:'shot',flight:[x,y,z,vx,vy,vz],power:g.ball.power,serve,smash,style,from,who:p.id,hand:p.hand,pair:positions(g),sound:g.events.at(-1).type}
 }
 const valid=(arr,n)=>Array.isArray(arr)&&arr.length===n&&arr.every(x=>Number.isFinite(x)&&Math.abs(x)<80);
-function align(g,pair,instantly){
- if(!valid(pair,g.singles?2:4))return;
+function align(g,pair,shot,movement){
+ if(!valid(pair,g.singles?2:4))return false;
+ const known=!shot&&valid(movement,pair.length);
  for(let j=0;j<g.teams[1].length;j++){
-  const p=g.players[1+j*2];
-  p.net={x:clamp(-pair[j*2],.35-g.halfWidth,g.halfWidth-.35),y:clamp(-pair[j*2+1],-9.6,-.55)};
-  if(instantly)Object.assign(p,p.net)
+  const p=g.players[1+j*2],prev=p.net,k=j*2;
+  const x=clamp(-pair[k],.35-g.halfWidth,g.halfWidth-.35),y=clamp(-pair[k+1],-9.6,-.55);
+  const gap=prev?g.t-prev.t:0;
+  // HTTP polling can deliver a burst. Never divide by a tiny time delta.
+  const infer=!shot&&gap>=.015&&gap<.24;
+  const vx=known?-movement[k]:infer?(x-prev.x)/gap:0;
+  const vy=known?-movement[k+1]:infer?(y-prev.y)/gap:0;
+  const speed=Math.hypot(vx,vy),scale=Math.min(1,16/Math.max(speed,.01));
+  const tau=shot?.014:clamp(gap*.32,.018,.05);
+  p.net={x,y,t:g.t,tau,vx:vx*scale,vy:vy*scale,
+   limit:Math.min(.092,(known?.55:.24)/Math.max(.01,speed)),
+   reverseX:prev&&gap<.24&&prev.vx*vx<0,reverseY:prev&&gap<.24&&prev.vy*vy<0};
+  if(!g.singles){
+   p.read??={id:p.id,lane:p.lane,x:p.x,y:p.y,vx:0,vy:0};
+   if(shot){p.read.x=x;p.read.y=y}
+  }
  }
+ return true;
 }
 export function receive(g,msg){
  if(!g||g.phase==='end'||g.mode!=='online')return false;
- if(msg.kind==='pos'&&msg.point===g.score[0]+g.score[1]){align(g,msg.pair,false);return true}
+ if(msg.kind==='pos'&&msg.point===g.score[0]+g.score[1])return align(g,msg.pair,false,msg.motion);
  if(msg.kind==='point'&&g.receiver===1&&g.phase==='play'&&[0,1].includes(msg.winner)){
   const labels=['Doble pique','Red','Corta','Falta de saque','Fuera','Por arriba del vidrio','Vuelve por la red'];
   if(!labels.includes(msg.reason))return false;

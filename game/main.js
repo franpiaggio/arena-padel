@@ -2,9 +2,9 @@ import {createScene} from './scene.js';
 import {audio} from './audio.js';
 import {createCharges} from './charge.js';
 import {createCinematic} from './cinematic.js';
-import {match, tick, press, rush, clamp, onlineMatch, exchange, receive, positions, SPECIAL_COST, RUSH_COST, canSuper} from './engine.js';
+import {match, tick, press, rush, clamp, onlineMatch, exchange, receive, positions, motion, takeOnlineShot, SPECIAL_COST, RUSH_COST, canSuper} from './engine.js';
 import {openRoom} from './rooms.js';
-import {menu,btn,link,modal,help,hud,util,movement,multiplayer,formatPicker} from './ui.js';
+import {menu,btn,link,modal,help,hud,util,movement,multiplayer,formatPicker,connectionPicker,connectionNote,linkLabel} from './ui.js';
 
 const blank=()=>[{x:0,y:0},{x:0,y:0}];
 // Use the full width and depth of the target even on a round thumbstick.
@@ -24,6 +24,25 @@ export function stickInput(x,y){
  return {x:x/radius*mag,y:y/radius*mag};
 }
 
+// Position snapshots are disposable. Force a fresh one on a route change
+// and repeat the last stop once so a lost datagram cannot leave a ghost run.
+export function createPositionSender(){
+ let sentAt=-Infinity,repeatAt=Infinity,previous='',previousRoute,wasMoving=false;
+ return (room,g,now)=>{
+  const direct=room.direct;
+  const interval=room.motionInterval??(direct?16:130);
+  if(direct===previousRoute&&now-sentAt<interval)return;
+  const pair=positions(g),velocity=motion(g),point=g.score[0]+g.score[1];
+  const signature=point+'|'+pair.join(',')+'|'+velocity.join(',');
+  if(signature===previous&&direct===previousRoute&&now<repeatAt)return;
+  const moving=velocity.some(v=>v!==0);
+  sentAt=now;
+  if(room.send({kind:'pos',pair,motion:velocity,point})===false)return;
+  repeatAt=wasMoving&&!moving?now+100:Infinity;
+  previous=signature;previousRoute=direct;wasMoving=moving;
+ };
+}
+
 export function mount(root, { localRooms = false } = {}){
  const $=q=>root.querySelector(q);
  const screen=$('#screen'),tools=$('#tools'),board=$('#hud'),canvas=$('#court'),status=$('#status');
@@ -34,7 +53,16 @@ export function mount(root, { localRooms = false } = {}){
  const assists=[false,false];
  for(let i=0;i<2;i++)try{assists[i]=localStorage.getItem('rush.assist.'+i)==='1'}catch{}
  const twoPlayers=()=>mode==='local'||mode==='coop';
- let lastPosition='',sentAt=0;
+ let sendPosition=createPositionSender(),direct=true,linkState=null;
+ try{direct=localStorage.getItem('rush.connection')!=='relay'}catch{}
+ function drawLink(){
+  const badge=$('#route');
+  if(!badge||!linkState)return;
+  badge.dataset.route=linkState.mode;
+  badge.textContent=linkLabel(linkState);
+  badge.title=linkState.mode==='connecting'?'Buscando conexión directa':
+    linkState.mode==='direct'?'Ida y vuelta hasta tu rival':'Ida y vuelta hasta el servidor';
+ }
  let buttons=touch||innerWidth<710;
  let cup=false,cupStage=0,singles=false;
  let demo=match('demo'),game=null,mode='solo',difficulty=1,at='home',prev='home',paused=false,guest=false,room=null,code='',rematch=false,remoteWants=false;
@@ -61,6 +89,7 @@ export function mount(root, { localRooms = false } = {}){
   if(lastBoard!==k){
    drawTools();lastBoard=k;
    board.innerHTML=k?hud(mode,buttons,game.singles):'';
+   if(game&&mode==='online')drawLink();
    lastScore=lastNote='';
    resetInput();
   }
@@ -78,7 +107,7 @@ export function mount(root, { localRooms = false } = {}){
  }
  function leave(){
   if(room){room.close();room=null}
-  guest=paused=rematch=remoteWants=false;code='';game=null;resetInput()
+  guest=paused=rematch=remoteWants=false;code='';linkState=null;game=null;resetInput()
  }
  function home(){
   leave();cup=false;cupStage=0;mode='solo';show('home',menu)
@@ -96,13 +125,13 @@ export function mount(root, { localRooms = false } = {}){
     host?'Cada uno juega con un compañero de la CPU.':'Jugás con un compañero de la CPU.';
   const bindings=!sameScreen||buttons?'':'<div class="keys"><b>J1</b> <kbd>WASD</kbd> <kbd>F</kbd> <kbd>G</kbd> <kbd>Q</kbd></div><div class="keys"><b>J2</b> <kbd>↑←↓→</kbd> <kbd>K</kbd> <kbd>L</kbd> <kbd>O</kbd></div>';
   const options='<div class="setup">'+formatPicker(singles,note)+movement(assists,sameScreen?2:1)+bindings+'</div>';
-  const actions=host?btn('create','Crear sala','world','primary'):
+  const actions=host?connectionPicker(direct)+btn('create','Crear sala','world','primary'):
     sameScreen?(singles?btn('localStart','Jugar 1 vs 1','play','primary'):btn('coopStart','En pareja','people','primary')+btn('localStart','Enfrentados','pad')):
     btn('lvl0','Fácil · Defensa')+btn('lvl1','Normal · Mixto','','primary')+btn('lvl2','Difícil · Ataque')+btn('cup','Copa Arena','trophy')+'<p class="cup-note">Tres rondas de dificultad creciente</p>';
   show(kind,modal(title,options+'<div class="actions">'+actions+'</div>',kind==='solo'?'home':'multi'));
  }
  function start(next,level=1){
-  mode=next;difficulty=level;game=next==='online'?onlineMatch(guest,assists,singles):match(mode,level,assists,false,mode!=='coop'&&singles);lastPosition='';sentAt=0;lastSound=acc=0;
+  mode=next;difficulty=level;game=next==='online'?onlineMatch(guest,assists,singles):match(mode,level,assists,false,mode!=='coop'&&singles);sendPosition=createPositionSender();lastSound=acc=0;
   paused=rematch=remoteWants=false;lastNote=lastScore='';guided=false;energyReady=[false,false];cinema.observe(game);resetInput();last=performance.now();
   show('game','');
  }
@@ -135,7 +164,10 @@ export function mount(root, { localRooms = false } = {}){
    if(remoteWants)start('online');
  }
  function join(prefill=''){
-  show('join',modal('Unirme a sala',movement(assists)+'<input id="code" name="code" maxlength="6" inputmode="text" autocapitalize="characters" spellcheck="false" autocomplete="off" placeholder="CÓDIGO" aria-label="Código de sala">'+btn('enter','Conectar','world','primary'),'multi','<p>Ingresá el código de seis caracteres.</p>'));
+  const input='<input id="code" name="code" maxlength="6" inputmode="text" autocapitalize="characters" spellcheck="false" autocomplete="off" placeholder="CÓDIGO" aria-label="Código de sala">';
+  const form='<div class="setup"><label class="format-note" for="code">Código de seis caracteres</label>'+input+movement(assists)+'</div>'+
+    '<div class="actions">'+connectionPicker(direct)+btn('enter','Conectar','world','primary')+'</div>';
+  show('join',modal('Unirme a sala',form,'multi'));
   $('#code').value=prefill;
   if(!touch)$('#code').focus();
  }
@@ -143,8 +175,10 @@ export function mount(root, { localRooms = false } = {}){
   if(id&&!/^[A-HJ-NP-Z2-9]{6}$/.test(id)){toast('Revisá el código de seis caracteres.');return}
   leave();guest=!!id;
   show('waiting',modal(guest?'Conectando':'Creando sala','<p>Un momento…</p>'+link('multi','Cancelar'),'multi'));
+  linkState={mode:direct?'connecting':'relay',ms:null};
   room=openRoom(id,{
-   singles,
+   singles,direct,
+   onLink({mode,ms}){linkState={mode,ms};drawLink()},
    onCode(c){
     code=c;
     show('waiting',modal(singles?'Singles · 1 vs 1':'Dobles · 2 vs 2','<div class="roomcode">'+c+'</div><p>Esperando a tu rival…</p>'+btn('copy','Copiar enlace','link','primary')+link('multi','Cancelar'),'multi','<p>Compartí el enlace o el código. La sala vence en 5 minutos.</p>'))
@@ -182,6 +216,13 @@ export function mount(root, { localRooms = false } = {}){
    if(game)game.assists[i]=enabled;
    try{localStorage.setItem('rush.assist.'+i,enabled?'1':'0')}catch{}
    for(let n of [0,1])document.querySelector('[data-act="move'+i+n+'"]')?.setAttribute('aria-pressed',String(n===+enabled));
+   return;
+  }
+  if(id==='direct'||id==='relay'){
+   direct=id==='direct';
+   try{localStorage.setItem('rush.connection',id)}catch{}
+   for(const route of ['direct','relay'])$('[data-act="'+route+'"]').setAttribute('aria-pressed',String(id===route));
+   $('#connection-note').textContent=connectionNote(direct);
    return;
   }
   switch(id){
@@ -239,7 +280,9 @@ export function mount(root, { localRooms = false } = {}){
  function turbo(i){
   if(at!=='game'||paused||!game)return;
   const a=axes(i);charges.cancel(i);
-  if(!rush(game,i,a.x,a.y))sfx.play('miss')
+  const special=room&&canSuper(game,game.players[0]);
+  if(!rush(game,i,a.x,a.y))sfx.play('miss');
+  else if(special&&takeOnlineShot(game,i))room.send(exchange(game))
  }
  function strike(i,lob,power=0,pointer){
   if(at!=='game'||!game||paused)return;
@@ -250,7 +293,7 @@ export function mount(root, { localRooms = false } = {}){
   const {aim,depth}=direction(p,pointer);
   p.aimPreview=null;
   press(game,i,lob,aim,power,depth);
-  if(room&&serving&&game.phase==='play')room.send(exchange(game));
+  if(room&&((serving&&game.phase==='play')||takeOnlineShot(game,i)))room.send(exchange(game));
  }
  on(root,'click',e=>{
    const act=e.target.closest('[data-act]')?.dataset.act;if(act)action(act);
@@ -261,7 +304,7 @@ export function mount(root, { localRooms = false } = {}){
   if(e.code==='Escape'&&!e.repeat){
    if(at==='game')action('pause');else if(at==='pause')action('resume');else if(at==='help')action('back');else if(at!=='home')action('home');return
   }
-  if(at==='join'&&e.code==='Enter'){action('enter');return}
+  if(at==='join'&&e.target.id==='code'&&e.code==='Enter'){e.preventDefault();action('enter');return}
   if(at!=='game')return;
   const {code:k}=e;
   if(!['Space','KeyF','KeyG','KeyK','KeyL','KeyW','KeyA','KeyS','KeyD','ShiftLeft','ShiftRight','ArrowUp','ArrowDown','ArrowLeft','ArrowRight','KeyP','KeyQ','KeyO'].includes(k))return;
@@ -425,13 +468,7 @@ export function mount(root, { localRooms = false } = {}){
       if(own&&((g.phase==='play'&&g.receiver===1)||g.phase==='point'||g.phase==='end'))room.send(exchange(g));
       if(cinema.observe(g)){acc=0;break}
     }
-    if(room&&game&&now-sentAt>=156&&(g.phase==='play'||g.phase==='serve')){
-     const pair=positions(g),cache=pair.join(',');
-     if(cache!==lastPosition){
-      room.send({kind:'pos',pair,point:g.score[0]+g.score[1]});lastPosition=cache;
-     }
-     sentAt=now;
-    }
+    if(room&&game&&(g.phase==='play'||g.phase==='serve'))sendPosition(room,g,now);
     if(game){charges.update(game,now);updateHUD()}
   }
   if(!drawnAt||(!paused&&(game?g.phase!=='end':now-drawnAt>=30))){

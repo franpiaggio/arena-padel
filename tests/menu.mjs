@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
-import {aimFromAxes, stickInput} from '../game/main.js';
-import {formatPicker,help,hud,multiplayer} from '../game/ui.js';
+import {aimFromAxes, stickInput, createPositionSender} from '../game/main.js';
+import {formatPicker,help,hud,multiplayer,connectionPicker,linkLabel} from '../game/ui.js';
+
+import {onlineMatch} from '../game/engine.js';
 
 for(const singles of [true,false]){
   const markup=formatPicker(singles,'');
@@ -8,6 +10,7 @@ for(const singles of [true,false]){
   assert.match(markup,new RegExp('data-act="'+(singles?'singles':'doubles')+'" aria-pressed="true"'));
   for(const mode of ['local','solo','online']){
     const board=hud(mode,true,singles);
+    assert.equal(board.includes('id="route"'),mode==='online');
     assert.equal((board.match(/data-control="hit"/g)||[]).length,mode==='local'?2:1);
     assert.equal((board.match(/<button/g)||[]).length,mode==='local'?6:3);
     if(mode!=='local')assert.ok(board.includes(singles?'VOS':'DÚO'));
@@ -30,3 +33,43 @@ for(const team of [0,1]){
   }
 }
 console.log('Format controls, singles and doubles HUD, three buttons, joystick dead zone and eight directions OK.');
+
+for(const direct of [true,false]){
+  const picker=connectionPicker(direct);
+  assert.equal((picker.match(/aria-pressed="true"/g)||[]).length,1);
+  assert.match(picker,new RegExp('data-act="'+(direct?'direct':'relay')+'" aria-pressed="true"'));
+  assert.match(picker,direct?/Compartís tu IP con tu rival.*servidor/:/Tu rival no ve tu IP/);
+  for(const singles of [true,false]){
+    const g=onlineMatch(false,[false,false],singles),packets=[];
+    const send=createPositionSender(),room={direct,send:p=>packets.push(p)};
+    const delay=direct?16:130;
+    send(room,g,0);
+    g.players[0].vx=2.6;
+    send(room,g,delay-1);
+    assert.equal(packets.length,1);
+    send(room,g,delay);
+    assert.equal(packets[1].motion[0],2.6);
+    assert.equal(packets[1].motion.length,singles?2:4);
+    g.players[0].vx=0;
+    send(room,g,2*delay);
+    assert.equal(packets[2].motion[0],0,'a stop with identical coordinates must propagate');
+    send(room,g,2*delay+99);
+    assert.equal(packets.length,3);
+    send(room,g,2*delay+Math.max(100,delay));
+    assert.equal(packets.length,4);
+    assert.deepEqual(packets[2],packets[3],'one repeat of last stop');
+    send(room,g,5000);
+    assert.equal(packets.length,4,'idle does not send a stream of identical packets');
+    g.players[0].x+=.35;
+    send(room,g,5001);
+    assert.equal(packets.length,5,'first movement after idle is immediate');
+    room.direct=!room.direct;
+    send(room,g,5002);
+    assert.equal(packets.length,6,'new route gets a position immediately');
+  }
+}
+assert.equal(linkLabel({mode:'connecting',ms:null}),'Conectando…');
+assert.equal(linkLabel({mode:'relay',ms:null}),'Servidor');
+assert.equal(linkLabel({mode:'relay',ms:30.2}),'Servidor 30 ms');
+assert.equal(linkLabel({mode:'direct',ms:0}),'Directa 0 ms');
+console.log('Connection selector, privacy text, latency meter, send rate and final stop OK.');
