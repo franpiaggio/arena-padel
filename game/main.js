@@ -30,14 +30,14 @@ export function createPositionSender(){
  let sentAt=-Infinity,repeatAt=Infinity,previous='',previousRoute,wasMoving=false;
  return (room,g,now)=>{
   const direct=room.direct;
-  const interval=room.motionInterval??(direct?8:130);
+  const interval=room.motionInterval??(direct?16:130);
   if(direct===previousRoute&&now-sentAt<interval)return;
   const pair=positions(g),velocity=motion(g),point=g.score[0]+g.score[1];
   const signature=point+'|'+pair.join(',')+'|'+velocity.join(',');
   if(signature===previous&&direct===previousRoute&&now<repeatAt)return;
   const moving=velocity.some(v=>v!==0);
   sentAt=now;
-  if(room.send({kind:'pos',pair,motion:velocity,point})===false)return;
+  if(room.send({kind:'pos',pair,motion:velocity,point,stamp:Math.round(g.t*1000)})===false)return;
   repeatAt=wasMoving&&!moving?now+100:Infinity;
   previous=signature;previousRoute=direct;wasMoving=moving;
  };
@@ -134,6 +134,7 @@ export function mount(root, { localRooms = false } = {}){
  }
  function start(next,level=1){
   mode=next;difficulty=level;game=next==='online'?onlineMatch(guest,assists,singles):match(mode,level,assists,false,mode!=='coop'&&singles);sendPosition=createPositionSender();lastSound=acc=0;
+  if(next==='online')game.peerRttMs=linkState?.mode==='direct'?linkState.ms:0;
   paused=rematch=remoteWants=false;lastNote=lastScore='';guided=false;energyReady=[false,false];cinema.observe(game);resetInput();last=performance.now();
   show('game','');
  }
@@ -180,7 +181,7 @@ export function mount(root, { localRooms = false } = {}){
   linkState={mode:direct?'connecting':'relay',ms:null};
   room=openRoom(id,{
    singles,direct,
-   onLink({mode,ms}){linkState={mode,ms};drawLink()},
+   onLink({mode,ms}){linkState={mode,ms};if(game)game.peerRttMs=mode==='direct'?ms:0;drawLink()},
    onCode(c){
     code=c;
     show('waiting',modal(singles?'Singles · 1 vs 1':'Dobles · 2 vs 2','<div class="roomcode">'+c+'</div><p>Esperando a tu rival…</p>'+btn('copy','Copiar enlace','link','primary')+link('multi','Cancelar'),'multi','<p>Compartí el enlace o el código. La sala vence en 5 minutos.</p>'))
@@ -509,7 +510,7 @@ export function mount(root, { localRooms = false } = {}){
    if(game)updateHUD();
   }
   if(!drawnAt||(!paused&&(game?g.phase!=='end':now-drawnAt>=30))){
-   scene.draw(g,now,cinema.visual());drawnAt=now;
+   scene.draw(g,now,cinema.visual(),acc);drawnAt=now;
   }
   frame=requestAnimationFrame(loop)
  }

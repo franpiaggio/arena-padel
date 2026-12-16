@@ -11,6 +11,7 @@ const roles=[0,0,0,0];
 for(let trial=0;trial<count;trial++){
  const pair=[onlineMatch(false,[!!(trial%2),false],singles),onlineMatch(true,[!!(trial%3),false],singles)],mail=[[],[]],lag=()=>fast?Math.floor(1+Math.random()*4):Math.floor(4+Math.random()*30),ready=[false,false];
  for(const g of pair){
+  if(fast)g.peerRttMs=40;
   assert.equal(g.players.length,singles?2:4);
   assert.equal(positions(g).length,singles?2:4);
  }
@@ -51,7 +52,7 @@ for(let trial=0;trial<count;trial++){
    if(k%(fast?2:19)===0&&g.phase!=='end'){
     const speed=fast?motion(g):undefined;
     if(speed)assert(speed.every(x=>Number.isFinite(x)&&Math.abs(x)<=16));
-    post(i,{kind:'pos',pair:positions(g),motion:speed,point:g.score[0]+g.score[1]});
+    post(i,{kind:'pos',pair:positions(g),stamp:Math.round(g.t*1000),motion:speed,point:g.score[0]+g.score[1]});
    }
   }
   if(pair.every(g=>g.phase==='end'))break;

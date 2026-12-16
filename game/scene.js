@@ -1,3 +1,4 @@
+import {trackBall} from './presentation.js';
 import {warehouse} from './arena.js';
 import {athlete,trackStroke} from './athletes.js';
 import {trackSteps,projectSteps} from './footwork.js';
@@ -165,7 +166,7 @@ function spritePainter(scale){
  const ox=Math.ceil(scale)+4,oy=Math.ceil(scale*1.5)+4;
  const w=sprite.width=2*ox,h=sprite.height=oy+Math.ceil(scale*.25)+4;
  const c=sprite.getContext('2d');
- if(!c.createImageData||!c.putImageData)return athlete;
+ if(!c?.createImageData||!c.putImageData)return athlete;
  const frame=c.createImageData(w,h),pixels=new Uint32Array(frame.data.buffer);
  const colors=new Map(),rgba=new Uint8Array(4),word=new Uint32Array(rgba.buffer);
  let flip,color,unsupported;
@@ -196,7 +197,7 @@ function spritePainter(scale){
  };
 }
 export function createScene(canvas) {
- const steps=trackSteps(),strokeFrame=trackStroke();
+ const steps=trackSteps(),strokeFrame=trackStroke(),sampleBall=trackBall();
  const ctx=canvas.getContext('2d',{alpha:false}),cache=document.createElement('canvas');
  let l,paint,signature='',tail=[],lastRally=0,previous=null,camera={zoom:1,dx:0,dy:0};
  function resize(menu,local,buttons,singles=false){
@@ -209,13 +210,15 @@ export function createScene(canvas) {
   if(key===signature)return;
   signature=key;canvas.width=cache.width=width;canvas.height=cache.height=height;
   l=layout(width,height,menu,local,buttons,singles);
-  paint=spritePainter(l.scale);
+  // Keep the original hand-drawn title sequence. During play each
+  // athlete owns its own surface, never overwritten by the next player.
+  paint=menu?null:Array.from({length:singles?2:4},()=>spritePainter(l.scale));
   camera={zoom:1,dx:0,dy:0};
   ctx.imageSmoothingEnabled=false;
   background(cache.getContext('2d',{alpha:false}),l);
   tail=[];
  }
- function draw(g,now,fx=null){
+ function draw(g,now,fx=null,fraction=0){
   if(!l||!g)return;
   const {W,H,menu,cx,aw,project:P}=l;
   const {box,line,poly,ellipse,ring}=art(ctx);
@@ -227,9 +230,10 @@ export function createScene(canvas) {
    ctx.save();ctx.translate(camera.dx,camera.dy);ctx.scale(z,z);
   }
   ctx.drawImage(cache,0,0);
-  if(g!==previous||lastRally!==g.rally||g.phase==='serve')tail=[];
+  if(g!==previous||(!menu&&lastRally!==g.rally)||g.phase==='serve')tail=[];
   lastRally=g.rally;previous=g;
-  const b=g.ball,t=g.t;
+  const rem=g.mode==='online'?clamp(fraction,0,1/120):0;
+  const b=sampleBall(g,rem),t=g.t+rem;
   if(!menu&&g.phase==='serve'&&g.players[g.serverId].control>=0){
    const d=g.server?-1:1,s=g.serviceLane;
    poly(g.server?'#ff726629':'#ffe56134',P(0,7*d),P(l.halfWidth*s,7*d),P(l.halfWidth*s,10*d),P(0,10*d));
@@ -324,8 +328,10 @@ export function createScene(canvas) {
    for(let j=0;j<4;j++)box(x-3+j,yy-3+j,7-j*2,1,col);
   }
   function player(i){
-    const p=g.players[i],[x,y,h]=P(p.x,p.y),t=g.t;
-    const motion=projectSteps(steps(p,t),p,P,[x,y,h]);
+    const p=g.players[i],t=g.t;
+    const [x,y,h]=rem?P(clamp(p.x+p.vx*rem,.4-g.halfWidth,g.halfWidth-.4),
+      (p.team?-1:1)*clamp(Math.abs(p.y+p.vy*rem),.68,9.52)):P(p.x,p.y);
+    const motion=projectSteps(steps(p,t,menu),p,P,[x,y,h]);
     const dx=(x-cx)*.077;
     poly('#0a175759',[x-h*.24,y],[x+h*.21,y],[x+dx+h*.28,y+h*.18],[x+dx-h*.2,y+h*.18]);
     ellipse(x,y,h*.31,h*.065,'#0a173c90');
@@ -340,9 +346,9 @@ export function createScene(canvas) {
      ellipse(x+foot.x*h/48,y+foot.ground*h/48,h*.10,h*.025,foot.lift<1?'#0a153d99':'#12173845');
     }
     // Keep direct vector rendering during the cinematic fractional zoom.
-    const drawPlayer=fx&&!menu?athlete:paint;
-    const stroke=strokeFrame(p,g,now/1000);
-    const hand=drawPlayer(ctx,R(x),R(y),R(h),p.team,{time:t+i*1.84,partner:i>=2,motion,stroke,swing:p.swing,serve:g.phase==='serve'&&g.serverId===i});
+    const drawPlayer=menu||fx?athlete:paint[i];
+    const stroke=menu?null:strokeFrame(p,g,now/1000);
+    const hand=drawPlayer(ctx,R(x),R(y),R(h),p.team,{time:t+i*1.84,partner:i>=2,motion,stroke,swing:p.swing,hand:p.hand,charge:p.charge,high:p.high,serve:g.phase==='serve'&&g.serverId===i});
     if(hand)ballHand=hand;
     if(!menu&&p.control>=0)marker(x,y,h,p,color,stroke.jump);
   }

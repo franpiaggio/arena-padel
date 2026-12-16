@@ -42,7 +42,7 @@ for(const direct of [true,false]){
   for(const singles of [true,false]){
     const g=onlineMatch(false,[false,false],singles),packets=[];
     const send=createPositionSender(),room={direct,send:p=>packets.push(p)};
-    const delay=direct?8:130;
+    const delay=direct?16:130;
     send(room,g,0);
     g.players[0].vx=2.6;
     send(room,g,delay-1);

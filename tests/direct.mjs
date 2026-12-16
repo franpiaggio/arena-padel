@@ -197,7 +197,7 @@ async function reorderedPose(){
         }});
       }});
     });
-    assert.equal(host.motionInterval,8);
+    assert.equal(host.motionInterval,16);
     assert.equal(accepted,false,'Report a saturated position channel to the sender');
     assert.deepEqual(messages,[['pos',1.8,undefined],['shot',2,true],['shot',1.7,false],['shot',1.5,false]]);
     assert(host.direct&&guest.direct,'A dropped optional copy must not force a relay');

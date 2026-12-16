@@ -50,11 +50,14 @@ export function projectSteps(motion,p,project,[x,y,h]){
 // a wall), network corrections and the handedness of the current stroke.
 export function trackSteps(){
  const tracks=new WeakMap();
- return function sample(p,time){
+ return function sample(p,time,intro=false){
   let a=tracks.get(p);
   const dt=a?time-a.t:0;
   const dx=a?p.x-a.x:0,dy=a?p.y-a.y:0,distance=hypot(dx,dy);
-  if(!a||dt<0||dt>.25||distance>dt*16+.08){
+  // The intro resets the stride on hard cuts. Live play also tracks the
+  // full 16 m/s turbo and fast corrections of a remote player's position.
+  const maxSpeed=intro?12:16;
+  if(!a||dt<0||dt>.25||distance>dt*maxSpeed+.08){
    a={x:p.x,y:p.y,t:time,vx:0,vy:0,phase:0,brake:0};
    tracks.set(p,a);
   }else if(dt>0){

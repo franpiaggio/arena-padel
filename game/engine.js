@@ -108,11 +108,50 @@ function advance(b,dt,dir,on,halfWidth){
  if(b.bounces&&b.y*dir<0)return 'Vuelve por la red';
  return '';
 }
+// Only the receiver decides contact. Both sides know roughly how much of
+// the journey the receiver will have recovered by the time it reaches the net.
+function recoveredFlight(b,rttMs){
+ if(!Number.isFinite(rttMs)||rttMs<=0||b.style==='rush'||!b.vy)return 0;
+ const net=Math.abs(b.y/b.vy);
+ return Math.max(0,Math.min(5,Math.round(rttMs*.06),Math.floor((net-.05)*20)))/120;
+}
+function syncFlight(g,rttMs,outbound){
+ if(!Number.isFinite(rttMs)||rttMs<=0||g.ball.style==='rush')return;
+ const net=Math.abs(g.ball.y/g.ball.vy);
+ const credit=recoveredFlight(g.ball,rttMs);
+ if(outbound){
+  // Our opponent hits at T, then the return travels back over the network.
+  // Pace only this non-authoritative preview, so it reaches their racket
+  // when the return arrives instead of flying past and snapping backwards.
+  const duration=clamp(net+.11,.27,.72);
+  const lag=Math.min(.105,duration*.21,rttMs/1000-credit);
+  if(lag>0)g.flightSync={elapsed:0,start:.025,duration,adjust:-lag};
+ }else if(credit>0){
+  // Recover the same integer number of steps as before, with a continuous
+  // velocity at both ends. Finish before any possible net or court contact.
+  g.catchUp=credit;
+  const duration=Math.floor(Math.min(.35,net-credit-.035)*120)/120;
+  g.flightSync={elapsed:0,start:0,duration,adjust:credit};
+ }
+}
+const ease=u=>u*u*(3-2*u);
+function flightStep(g,dt){
+ const f=g.flightSync;
+ if(!f)return dt;
+ const prev=clamp((f.elapsed-f.start)/f.duration,0,1);
+ f.elapsed+=dt;
+ const next=clamp((f.elapsed-f.start)/f.duration,0,1);
+ const change=f.adjust*(ease(next)-ease(prev));
+ if(f.adjust>0)g.catchUp=f.adjust*(1-ease(next));
+ if(next>=1-1e-9){g.flightSync=null;g.catchUp=0}
+ g.clock+=change;
+ return dt+change;
+}
 // Forecast playable contacts along the flight, including returns off both walls.
 function plan(g){
  const ball={...g.ball}, team=g.receiver, dir=side(team);
  const d=difficulty(g), options=[];
- g.land=g.target=null;g.frozen=false;g.catchUp=0;
+ g.land=g.target=null;g.frozen=false;g.catchUp=0;g.flightSync=null;
  for(let j=1;j<395;j++){
   if(advance(ball,1/120,dir,null,g.halfWidth))break;
   if(!g.land&&ball.bounces)g.land={x:ball.x,y:ball.y};
@@ -354,6 +393,7 @@ function hit(g,id,request,aim,quality,power=0,depthIntent=0){
  g.flash=smash?.15:.08;
  sound(g,style==='rush'?'rush':power>=.9?'power':smash?'smash':lob?'lob':style==='chiquita'||style==='bandeja'||style==='vibora'?'slice':perfect?'sweet':'hit',b.x,b.y,b.z);
  plan(g);
+ if(g.mode==='online'&&team===0)syncFlight(g,g.peerRttMs,true);
 }
 export function press(g,control,lob=false,aim=0,power=0,depthIntent=0){
  if(!g||!['play','serve'].includes(g.phase))return;
@@ -426,11 +466,18 @@ function followRemote(g,p,dt){
  // On a direct connection compensate part of the measured one-way trip.
  // Limit the extra reach to 22 cm, and withdraw it across missed updates.
  const travel=n.travel*clamp((.115-age)/.065,0,1);
- const lead=Math.min(n.limit,age+tau-dt/2+travel)*clamp((.30-age)/.09,0,1);
+ let lead=Math.min(n.limit,age+tau-dt/2+travel);
+ if(n.tracking){
+  // Vary the correction, not the pace of a confirmed run. Fade the
+  // velocity term at the prediction horizon if a burst of updates is lost.
+  const elapsed=age+n.shift+n.travel;
+  lead=Math.min(n.limit,elapsed)+(tau-dt/2)*clamp((n.limit-elapsed)/dt,0,1);
+ }
+ lead*=clamp((.30-age)/.09,0,1);
  let dx=n.x+n.vx*lead-p.x,dy=n.y+n.vy*lead-p.y;
  // Never coast through a reversal when a snapshot supersedes the old run.
- if(n.reverseX&&age<.12&&dx*n.vx<0)dx=0;else n.reverseX=false;
- if(n.reverseY&&age<.12&&dy*n.vy<0)dy=0;else n.reverseY=false;
+ if((n.tracking||n.reverseX)&&age<.12&&dx*n.vx<0)dx=0;else n.reverseX=false;
+ if((n.tracking||n.reverseY)&&age<.12&&dy*n.vy<0)dy=0;else n.reverseY=false;
  const distance=Math.max(.001,Math.hypot(dx,dy));
  const speed=clamp(Math.max(Math.hypot(n.vx,n.vy),8+distance*5),11,16);
  const blend=Math.min(1-Math.exp(-dt/tau),speed*dt/distance);
@@ -537,11 +584,7 @@ export function tick(g,dt,controls){
  }
  if(g.phase==='play'&&!g.frozen){
   const b=g.ball;
-  // Recover transit time gradually on the far side only. The correction
-  // finishes on a whole physics step before the net or any playable contact.
-  const extra=g.catchUp>0&&b.y<0?Math.min(g.catchUp,dt*.2):0;
-  if(extra){g.catchUp=Math.max(0,g.catchUp-extra);g.clock+=extra}
-  const reason=advance(b,dt+extra,side(g.receiver),type=>sound(g,type,b.x,b.y,b.z),g.halfWidth);
+  const reason=advance(b,flightStep(g,dt),side(g.receiver),type=>sound(g,type,b.x,b.y,b.z),g.halfWidth);
   if(reason){
    // The far client decides its own return. Even at high latency the
    // local player may move until that update arrives.
@@ -580,10 +623,10 @@ export function motion(g){
 export function exchange(g){
  if(g.phase==='point'||g.phase==='end')return {kind:'point',winner:g.point,reason:g.reason};
  const {x,y,z,vx,vy,vz,serve,smash,from,style}=g.ball, p=g.players[g.lastId];
- return {kind:'shot',flight:[x,y,z,vx,vy,vz],power:g.ball.power,serve,smash,style,from,who:p.id,hand:p.hand,pair:positions(g),motion:motion(g),sound:g.events.at(-1).type}
+ return {kind:'shot',stamp:Math.round(g.t*1000),flight:[x,y,z,vx,vy,vz],power:g.ball.power,serve,smash,style,from,who:p.id,hand:p.hand,pair:positions(g),motion:motion(g),sound:g.events.at(-1).type}
 }
 const valid=(arr,n)=>Array.isArray(arr)&&arr.length===n&&arr.every(x=>Number.isFinite(x)&&Math.abs(x)<80);
-function align(g,pair,shot,movement,meta){
+function align(g,pair,shot,movement,meta,stamp){
  if(!valid(pair,g.singles?2:4))return false;
  const known=valid(movement,pair.length)&&movement.every(v=>Math.abs(v)<=16);
  for(let j=0;j<g.teams[1].length;j++){
@@ -602,21 +645,30 @@ function align(g,pair,shot,movement,meta){
   const vx=known?-movement[k]:infer?(x-prev.x)/gap:0;
   const vy=known?-movement[k+1]:infer?(y-prev.y)/gap:0;
   const speed=Math.hypot(vx,vy),scale=Math.min(1,16/Math.max(speed,.01));
-  const tau=shot&&!known?.014:clamp(gap*.32,.018,.05);
+  // Compare elapsed simulation time, never the absolute clocks of the
+  // two devices. A rolling mean absorbs irregular spacing between arrivals.
+  // Reset after long gaps, time jumps and the turbo slowdown.
+  const timed=known&&Number.isSafeInteger(stamp)&&stamp>=0&&!(g.ball.style==='rush'&&(shot||g.clock<.24));
+  const span=timed&&prev?.stamp!=null?(stamp-prev.stamp)/1000:-1;
+  const synced=span>=0&&span<.18&&gap<.18&&Math.abs(gap-span)<.08;
+  const samples=synced?Math.min(24,prev.samples+1):1;
+  const shift=synced?clamp((prev.shift+gap-span)*(1-1/samples),-.04,.04):0;
   // Do not predict an unconfirmed turn. Keep AI reads and the actual
   // contact coordinates on the unmodified snapshot.
-  const running=known&&prev&&gap<.08&&prev.vx*vx+prev.vy*vy>speed*speed*.6;
+  const running=known&&prev&&(gap<.08||synced)&&prev.vx*vx+prev.vy*vy>speed*speed*.6;
+  const tracking=running&&synced;
+  const tau=tracking?.06:shot&&!known?.014:clamp(gap*.32,.018,.05);
   const travel=running&&Number.isFinite(meta?.rttMs)
-   ? Math.min(.032,.22/Math.max(.01,speed),Math.max(0,meta.rttMs*.00045)) : 0;
-  p.net={x,y,t:g.t,tau,travel,vx:vx*scale,vy:vy*scale,
-   limit:Math.min(.092,(known?.55:.24)/Math.max(.01,speed)),
+   ? Math.min(.032,.22/Math.max(.01,speed),Math.max(0,meta.rttMs)*(tracking?.0005:.00045)) : 0;
+  p.net={x,y,t:g.t,tau,travel,vx:vx*scale,vy:vy*scale,stamp:timed?stamp:null,samples,shift,tracking,
+   limit:tracking?Math.min(.12,.8/speed):Math.min(.092,(known?.55:.24)/Math.max(.01,speed)),
    reverseX:prev&&gap<.24&&prev.vx*vx<0,reverseY:prev&&gap<.24&&prev.vy*vy<0};
  }
  return true;
 }
 export function receive(g,msg,meta){
  if(!g||g.phase==='end'||g.mode!=='online')return false;
- if(msg.kind==='pos'&&msg.point===g.score[0]+g.score[1])return align(g,msg.pair,false,msg.motion,meta);
+ if(msg.kind==='pos'&&msg.point===g.score[0]+g.score[1])return align(g,msg.pair,false,msg.motion,meta,msg.stamp);
  if(msg.kind==='point'&&g.receiver===1&&g.phase==='play'&&[0,1].includes(msg.winner)){
   const labels=['Doble pique','Red','Corta','Falta de saque','Fuera','Por arriba del vidrio','Vuelve por la red'];
   if(!labels.includes(msg.reason))return false;
@@ -629,7 +681,7 @@ export function receive(g,msg,meta){
  if(Math.abs(x)>g.halfWidth+.1||y<0||y>10.1||vy>=0||z<0||z>3.2)return false;
  const serve=g.phase==='serve';
  g.ball={x:-x,y:-y,z,vx:-vx,vy:-vy,vz,power:normalizePower(msg.power),style:shotNames.includes(msg.style)?msg.style:serve?'serve':msg.smash?'smash':'drive',bounces:0,serve,glass:false,from:msg.from===1?-1:1,smash:!!msg.smash};
- align(g,msg.pair,true,msg.motion,meta);
+ align(g,msg.pair,true,msg.motion,meta,msg.stamp);
  g.lastId=msg.who+1;
  Object.assign(g.players[g.lastId],{swing:.24,high:z>1.58,hand:msg.hand===1?-1:1});
  g.rally++;g.last=1;g.receiver=0;g.phase='play';g.clock=0;
@@ -638,12 +690,6 @@ export function receive(g,msg,meta){
  g.lobRun[1]=g.ball.style==='lob'?Math.min(3,g.lobRun[1]+1):Math.max(0,g.lobRun[1]-.6);
  sound(g,['hit','sweet','smash','lob','power','slice','rush'].includes(msg.sound)?msg.sound:'hit',-x,-y,z);
  plan(g);
- // A direct shot has already been travelling for about half the RTT. Use
- // only our own measurement. Reserve 50 ms before the net and leave the
- // super-shot freeze, close volleys and server relay completely untouched.
- if(Number.isFinite(meta?.rttMs)&&meta.rttMs>0&&g.ball.style!=='rush'){
-  const steps=Math.max(0,Math.min(5,Math.round(meta.rttMs*.06),Math.floor((y/(-vy)-.05)*20)));
-  g.catchUp=steps/120;
- }
+ syncFlight(g,meta?.rttMs,false);
  return true;
 }

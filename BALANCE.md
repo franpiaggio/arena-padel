@@ -1,5 +1,36 @@
 # Cómo se calibró Arena Padel
 
+## Devoluciones y movimiento continuo · v12
+
+La versión anterior medía cuánto tardaba un rival en cruzar la cancha. Un jugador podía llegar a tiempo y aun así dar tirones. Ahora también medimos cuánto cambia su velocidad entre fotogramas durante una carrera a velocidad constante, y cuánto se desplaza la pelota al recibir una devolución.
+
+Los clientes envían la hora de simulación de cada posición. El receptor usa la separación entre las muestras originales para suavizar las llegadas irregulares, incluso con paquetes desordenados. En Directa, las posiciones salen como máximo cada 16 ms. Los golpes siguen saliendo al instante y el motor conserva 120 pasos por segundo.
+
+En 480 carreras simuladas, los retrocesos involuntarios durante una carrera pasaron de 43 cuadros a cero. Con 40 ms de ping, variación de ±18 ms por tramo, 10 % de pérdida y 60 cuadros por segundo, el cambio medio de velocidad entre cuadros bajó de 1,954 a 0,070 m/s. En ese caso, la demora media al cruzar el centro subió de 0,5 a 2,7 ms.
+
+### Qué pasa al devolver
+
+Cuando la pelota va al otro lado, el juego ajusta el ritmo previsto del vuelo según la demora de ida y vuelta. La devolución real sigue resolviéndose en el dispositivo que golpea. La corrección visual residual se disipa antes de llegar a la red.
+
+Se probaron 640 devoluciones a 60 cuadros por segundo. La tabla compara el desplazamiento de la pelota en el cuadro en que llega la devolución con el recorrido normal de un cuadro a la misma velocidad. Un valor de 1× equivale a un paso normal. Se informa el percentil 95 de 160 devoluciones por fila.
+
+| Ping | Variación por tramo | v11 | v12 | Mayor paso en los 200 ms posteriores, v12 |
+| --- | --- | ---: | ---: | ---: |
+| 40 ms | 0 ms | 1,95× | 1,00× | 1,21× |
+| 40 ms | ±12 ms | 2,50× | 1,00× | 1,24× |
+| 80 ms | ±22 ms | 5,02× | 1,00× | 1,38× |
+| 120 ms | ±32 ms | 8,22× | 1,00× | 1,81× |
+
+Con demoras altas todavía puede verse una aceleración breve. Estas pruebas modelan la red y miden distancias dentro del juego. Para reproducirlas, descargá [la versión anterior](https://github.com/franpiaggio/arena-padel/tree/dbfb095bd4968d2eb46c51981c30920223369ada) en una carpeta vecina llamada `v11`.
+
+```sh
+node tests/jitter.mjs ../v11/game/engine.js
+node tests/returns.mjs ../v11/game/engine.js
+node tests/intro.mjs
+```
+
+La portada volvió a usar el dibujo original. La prueba de inicio conserva una firma de los personajes y verifica que los cuatro aparezcan en 720 cuadros de juego de fondo.
+
 ## Directa y continuidad del golpe · v11
 
 El motor revisa los contactos entre fotogramas y envía el golpe al resolverlo. Si el rival tarda más de 8 ms en confirmar la recepción, también se envía una copia por el canal de movimiento. Las dos llevan el mismo identificador y el receptor aplica la primera una sola vez. Los mensajes atrasados ya no devuelven a un jugador a una posición anterior.

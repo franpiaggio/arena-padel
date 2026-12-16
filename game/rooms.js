@@ -342,6 +342,6 @@ export function openRoom(code, { singles = false, direct = false, onLink, onCode
     send, close:() => stop(), get direct() { return active },
     // On v2, snapshotting faster costs no additional HTTP requests.
     // Each poll picks only the most recent position.
-    get motionInterval() { return active ? 8 : v2 && remoteV2 ? 32 : 130 }
+    get motionInterval() { return active ? 16 : v2 && remoteV2 ? 32 : 130 }
   }
 }

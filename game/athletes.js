@@ -127,9 +127,8 @@ const backHigh=[
   [.74,10,6, 12,6, 75, -7,8, -4,9], [1,...guard]
 ];
 
-function strokeTarget(p,serve,prepare=0){
+function strokeTarget(p,serve,prepare=0,back=false){
  const s=min(1,max(0,p.swing||0)),load=s?0:p.charge||0;
- const back=s ? p.hand*(p.team?-1:1)<0 : false;
  const turn=back?-1:1;
  let arm;
  if(s)arm=interp(back?(p.high?backHigh:backDrive):(p.high?smash:drive),s);
@@ -152,7 +151,8 @@ export function trackStroke(){
    const b=g.ball,dx=(b.x+b.vx*.045-p.x)*(p.team?-1:1);
    prepare=min(1,max(0,-dx*3))*min(1,max(0,3.4-abs(b.y-p.y)))*min(1,max(0,3-abs(dx)));
   }
-  const next=strokeTarget(p,serve,prepare),prev=states.get(p),dt=prev?now-prev.time:0;
+  const back=p.swing>0&&p.hand*(p.team?-1:1)<0;
+  const next=strokeTarget(p,serve,prepare,back),prev=states.get(p),dt=prev?now-prev.time:0;
   if(prev&&dt>=0&&dt<.18){
    // Start the transfer of weight from rest, not at peak racket speed.
    const step=!prev.action&&next.action?dt-min(.008,dt*.5):dt;
@@ -168,7 +168,10 @@ export function trackStroke(){
 
 export function athlete(ctx,x,y,height,side,pose={}) {
   const {time=0, motion=stepPose(0,0,0), swing=0, charge=0, hand=1, high=false, serve=false, partner=false} = pose;
-  const flip = side?-1:1, size=height/48, rear=!side, kit=rear?gold:red, shorts=rear!==partner?navy:chalk;
+  // The intro mirrors the whole original pose at contact. During a match
+  // the tracked arms animate a backhand while the player keeps facing forward.
+  const flip = pose.stroke ? (side?-1:1) : (hand<0?-1:1);
+  const size=height/48, rear=!side, kit=rear?gold:red, shorts=rear!==partner?navy:chalk;
   const palette = {'#':ink, h:rear?'#995045':'#564069', H:rear?'#52293a':ink2, W:white,w:ice,b:blue,
     T:honey,t:tan,s:shade, f:rear?'#ffed8e':'#ffbb7b',F:white,Z:'#464779',z:'#312d5d','.':'#0d0d2a'};
   if(partner) Object.assign(palette, {
@@ -218,7 +221,8 @@ export function athlete(ctx,x,y,height,side,pose={}) {
     }
   }
   const {run,weight,forward,brake,bend:compression}=motion;
-  const {load,action,jump,twist,serve:hold,arm}=pose.stroke??strokeTarget({swing,charge,hand,team:side,high},serve);
+  const {load,action,jump,twist,arm}=pose.stroke??strokeTarget({swing,charge,high},serve);
+  const hold=pose.stroke?.serve??Number(serve);
   const lean=motion.lean*flip, lateral=motion.side*flip;
   const support=weight*flip, towardsNet=forward*(rear?-1:1);
   const hip=R(support*1.15+twist*1.5+lean*.75);
@@ -305,7 +309,7 @@ export function athlete(ctx,x,y,height,side,pose={}) {
   // the stride until the player draws the racket back.
   const sway=motion.counter*flip*(1-action)*(1-load);
   const tuck=run*(1-action)*(1-load);
-  const backView=rear?(1-hold)*(1-action)*(1-load):0;
+  const backView=rear?(1-(pose.stroke?.serve??Number(carrying)))*(1-action)*(1-load):0;
   const handsX=torso+R(.75*sway+2.1*backView);
   const handsY=top+R(-.65*tuck+.45*sway-(rear?1:0)*(1-action));
   const grip=[R(handsX+wx),R(handsY+wy)];
