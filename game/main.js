@@ -288,10 +288,10 @@ export function mount(root, { localRooms = false } = {}){
  }
  function turbo(i){
   if(at!=='game'||paused||!game)return;
-  const a=axes(i);charges.cancel(i);
-  const special=room&&canSuper(game,game.players[0]);
-  if(!rush(game,i,a.x,a.y))sfx.play('miss');
-  else if(special&&takeOnlineShot(game,i))room.send(exchange(game));
+  const a=axes(i);
+  if(!rush(game,i,a.x,a.y)){sfx.play('miss');return}
+  charges.cancel(i);
+  if(room&&game.players[0].queuedLob==='rush'&&takeOnlineShot(game,i))room.send(exchange(game));
   playEvents(game);
  }
  function strike(i,lob,power=0,pointer){
@@ -433,7 +433,8 @@ export function mount(root, { localRooms = false } = {}){
    pad.classList.toggle('ready',p.ready||p.cue);
    const hit=pad.querySelector('.hit'),turbo=pad.querySelector('.rush');
    turbo.style.setProperty('--fill',Math.round(p.energy*3.6)+'deg');turbo.classList.toggle('armed',armed);turbo.classList.toggle('available',available);turbo.classList.toggle('empty',p.energy<RUSH_COST);
-   const label=available?'Super':'Turbo';if(turbo.textContent!==label)turbo.textContent=label;
+   labelText(turbo,armed?'Super':'Dash');
+   turbo.classList.toggle('queued',armed&&p.tap>0&&p.queuedLob==='rush');
    hit.classList.toggle('charging',p.charge>0);
    hit.classList.toggle('loaded',p.charge===1);
    if(p.charge>0)hit.style.setProperty('--fill',Math.round(p.charge*360)+'deg');

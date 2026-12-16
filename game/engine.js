@@ -425,7 +425,11 @@ export function rush(g,control,x=0,y=0){
  if(!g||g.phase!=='play')return false;
  const p=g.players.find(p=>p.control===control);
  if(!p||p.dash>0||p.swing>0)return false;
- if(canSuper(g,p)){
+ // A full meter commits the button to Super. Proximity controls the
+ // highlight only. An early press uses the ordinary shot buffer and pays
+ // at contact, never falling through to a movement command.
+ if(p.energy>=SPECIAL_COST){
+  if(p.team!==g.receiver)return false;
   press(g,control,'rush',x,1,-side(p.id)*y);return true;
  }
  if(p.energy<RUSH_COST)return false;
@@ -573,7 +577,7 @@ function contact(g,p,dt){
   const buffered=TAP_WINDOW-p.tap;
   const q=contactQuality(g,p,buffered);
   if(!g.assists[p.control]||!designated||due<.08||g.ball.glass||p.tap<=dt)hit(g,p.id,p.queuedLob,p.queuedAim,q,p.queuedPower,p.queuedDepth);
- }else if(p.tap<=0){p.swing=.54;p.high=false;sound(g,'miss',p.x,p.y,1)}
+ }else if(p.tap<=0&&p.queuedLob!=='rush'){p.swing=.54;p.high=false;sound(g,'miss',p.x,p.y,1)}
 }
 export function tick(g,dt,controls){
  if(g.phase==='end')return;

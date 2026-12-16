@@ -42,7 +42,7 @@ En Directa, el motor procesa los contactos a 120 pasos por segundo aunque la pan
 | Mover y apuntar | WASD o flechas | WASD | Flechas |
 | Golpe | <kbd>Espacio</kbd> | <kbd>F</kbd> | <kbd>K</kbd> |
 | Globo | <kbd>Shift</kbd> | <kbd>G</kbd> | <kbd>L</kbd> |
-| Turbo | <kbd>Q</kbd> | <kbd>Q</kbd> | <kbd>O</kbd> |
+| Dash / Super | <kbd>Q</kbd> | <kbd>Q</kbd> | <kbd>O</kbd> |
 
 En el celular usá la palanca y los tres botones. También podés tocar la cancha para apuntar y pegar. Activá **Asistido** para que tu jugador vaya a buscar la pelota cuando soltás la palanca.
 
@@ -50,7 +50,7 @@ En el celular usá la palanca y los tres botones. También podés tocar la canch
 
 Si el rival sube a la red, probá un globo. Si se queda atrás, un toque rápido hacia tu fondo con pelota baja hace una chiquita. Cerca de la red, cargá una pelota alta para rematar. Mientras cargás te movés más lento.
 
-**Turbo** te permite gastar 28 de energía para llegar a una pelota difícil. Si guardás 100, el botón empieza a brillar. Tocá **Super** con la pelota a tu alcance para soltar el golpe especial.
+**Dash** cuesta 28 de energía y te ayuda a llegar a la pelota. Con 100, el botón cambia a **Super** y parpadea. Podés tocar hasta 430 ms antes del impacto. El botón se pone verde mientras espera el contacto. Si la pelota queda fuera de alcance, conservás la energía.
 
 ## Correrlo en tu máquina
 

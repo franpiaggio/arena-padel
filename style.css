@@ -256,6 +256,7 @@ main.coop .pad.p1 .rush{left:4%;right:auto}
 .pad .rush{width:clamp(56px,9.5dvh,78px);font-size:clamp(12px,2dvh,16px);color:#142a4e;background:#8ca5ff}
 .pad .rush.armed{background:#ffe869;color:#101629;animation:super-ready 1.05s ease-in-out infinite}
 .pad .rush.available{background:#fff1af;outline:2px solid #edfdff;outline-offset:3px;box-shadow:0 0 22px #fddd6fa8,inset 0 -5px #b8792388}
+.pad .rush.armed.queued{animation:none;background:#adffde;outline:2px solid #effff8;outline-offset:3px;box-shadow:0 0 20px #56ffca99,inset 0 -4px #297f7e}
 .energy.charged .meter{animation:meter-ready 1.05s ease-in-out infinite}
 .energy.available{color:#fff1a0;filter:drop-shadow(0 0 4px #ffcc4d87)}
 #shotcall.cinematic{font-size:clamp(22px,4.2dvh,38px);color:#c7f5ff;text-shadow:2px 2px #06366a,0 0 16px #429dff, -1px -1px #031528;letter-spacing:.04em;z-index:1}

@@ -59,7 +59,7 @@ export function linkLabel({mode,ms}){
 }
 
 export function help(local,touch,cooperative=false,singles=null){
- const k=local?'<div class="keys"><b>J1</b> '+key('WASD')+' '+key('F')+' '+key('G')+' '+key('Q')+'</div><div class="keys"><b>J2</b> '+key('↑←↓→')+' '+key('K')+' '+key('L')+' '+key('O')+'</div>':'<div class="keys">'+key('↑←↓→')+' o '+key('WASD')+'</div><div class="keys">'+key('Espacio')+' Golpe '+key('Shift')+' Globo</div><div class="keys">'+key('Q')+' Turbo</div>';
+ const k=local?'<div class="keys"><b>J1</b> '+key('WASD')+' '+key('F')+' '+key('G')+' '+key('Q')+'</div><div class="keys"><b>J2</b> '+key('↑←↓→')+' '+key('K')+' '+key('L')+' '+key('O')+'</div>':'<div class="keys">'+key('↑←↓→')+' o '+key('WASD')+'</div><div class="keys">'+key('Espacio')+' Golpe '+key('Shift')+' Globo</div><div class="keys">'+key('Q')+' Dash / Super</div>';
  const steer=touch?'Usá la palanca o arrastrá el dedo sobre la cancha.':'Movete con el teclado o arrastrá el mouse en la cancha.';
  const direct=touch?'También podés tocar el lugar de la cancha rival donde querés que pique.':'También podés hacer clic donde querés que pique. Con clic derecho tirás un globo.';
  const charge=touch?'Mantené apretado Golpe':local?'Mantené F o K':'Mantené la barra espaciadora o el clic izquierdo';
@@ -72,13 +72,13 @@ export function help(local,touch,cooperative=false,singles=null){
    guide('Movimiento',steer+' En Asistido, tu jugador busca la pelota al soltar el control. Podés cambiarlo en pausa.')+
    guide('Apuntá al soltar',facing+' Combiná con izquierda o derecha para elegir una esquina. Sin dirección, el juego elige por vos. '+direct)+
    guide('Potencia',charge+' y soltá para pegar. Cuanto más cargás, más lento te movés. Con pelota baja, un toque corto hacia tu fondo hace una chiquita. Con pelota alta, tocá para bandeja o víbora y cargá para rematar.')+
-   guide('Globo y turbo','Tirá un globo si tu rival sube a la red. Turbo cuesta 28 de energía y te ayuda a llegar. A los 100, cuando aparece Super, tocalo con la pelota cerca para pegar el supergolpe.')+
+   guide('Globo, Dash y Super','Tirá un globo si tu rival sube a la red. Dash cuesta 28 de energía y te ayuda a llegar. Con 100, el botón cambia a Super. Tocá un poco antes de que llegue la pelota. Solo gastás energía si le pegás.')+
    (touch?'':k)+guide('Reglas','Sacá cruzado desde la zona marcada. El saque tiene que picar. Después del primer pique podés usar el vidrio. '+intro)+'</div>';
 }
-export function pad(i){return '<div class="pad p'+i+'" data-side="'+i+'"><div class="stick" data-control="stick" aria-label="Mover y apuntar"><i></i></div><button data-control="lob" class="lob">Globo</button><button data-control="hit" class="hit">Golpe</button><button data-control="rush" class="rush" aria-label="Turbo o supergolpe">Turbo</button></div>'}
+export function pad(i){return '<div class="pad p'+i+'" data-side="'+i+'"><div class="stick" data-control="stick" aria-label="Mover y apuntar"><i></i></div><button data-control="lob" class="lob">Globo</button><button data-control="hit" class="hit">Golpe</button><button data-control="rush" class="rush">Dash</button></div>'}
 export function hud(mode,buttons,singles=false){
  const coop=mode==='coop',local=mode==='local'||coop;
- const k=local?'<span><b>J1</b> '+key('WASD')+' '+key('F')+' Golpe '+key('G')+' Globo '+key('Q')+' Turbo</span><span><b>J2</b> '+key('↑←↓→')+' '+key('K')+' Golpe '+key('L')+' Globo '+key('O')+' Turbo</span>':'<span>'+key('↑←↓→')+' Mover</span><span>'+key('Espacio')+' Golpe</span><span>'+key('Shift')+' Globo</span><span>'+key('Q')+' Turbo</span>';
+ const k=local?'<span><b>J1</b> '+key('WASD')+' '+key('F')+' Golpe '+key('G')+' Globo '+key('Q')+' Dash / Super</span><span><b>J2</b> '+key('↑←↓→')+' '+key('K')+' Golpe '+key('L')+' Globo '+key('O')+' Dash / Super</span>':'<span>'+key('↑←↓→')+' Mover</span><span>'+key('Espacio')+' Golpe</span><span>'+key('Shift')+' Globo</span><span>'+key('Q')+' Dash / Super</span>';
  const left=coop?'J1+J2':local?'J1':singles?'VOS':'DÚO',right=coop||mode==='solo'?'CPU':local?'J2':'RIVAL';
  const route=mode==='online'?'<span id="route"></span>':'';
  const meter=i=>'<div class="energy p'+i+'" id="energy'+i+'" aria-label="Energía de jugador '+(i+1)+'"><span>⚡</span><div class="meter"><i></i></div><em>42</em></div>';
