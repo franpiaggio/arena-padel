@@ -54,7 +54,7 @@ export function trackSteps(){
   let a=tracks.get(p);
   const dt=a?time-a.t:0;
   const dx=a?p.x-a.x:0,dy=a?p.y-a.y:0,distance=hypot(dx,dy);
-  if(!a||dt<0||dt>.25||distance>dt*12+.08){
+  if(!a||dt<0||dt>.25||distance>dt*16+.08){
    a={x:p.x,y:p.y,t:time,vx:0,vy:0,phase:0,brake:0};
    tracks.set(p,a);
   }else if(dt>0){

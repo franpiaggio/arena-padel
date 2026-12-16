@@ -33,6 +33,8 @@ En **Crear sala** y **Unirme a sala**, ambos jugadores pueden elegir la conexió
 
 Junto a la energía se ve la ruta activa. En Directa, los milisegundos miden la ida y vuelta hasta tu rival. En Servidor, miden la ida y vuelta de tu dispositivo al servidor. La entrega del golpe en la otra pantalla también depende de la red del rival.
 
+En Directa, el motor procesa los contactos a 120 pasos por segundo aunque la pantalla dibuje a 60. El juego usa el tiempo medido para estimar dónde está el rival durante una carrera y sincronizar la pelota antes de la red. La [comparativa de latencia](BALANCE.md) detalla los límites y las pruebas.
+
 ## Tres botones
 
 | Acción | Un jugador | J1 local | J2 local |

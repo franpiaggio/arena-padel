@@ -3,9 +3,11 @@
 // This measures application overhead under a model, not production WebRTC speed.
 import assert from 'node:assert/strict';
 import { measure } from './latency.mjs';
+import { openRoom } from '../game/rooms.js';
+import { createRelay } from '../server/local.js';
 
-function network() {
-  const peers=[];
+function network({reorder=false,delayFor}={}) {
+  const peers=[],shots=[],acks=[];
   let active=false,broken=false,loseAck=false,seed=124,wirePackets=0;
   const sdp='v=0\r\nm=application 9 UDP/DTLS/SCTP webrtc-datachannel\r\n';
   function connect(){
@@ -19,7 +21,7 @@ function network() {
       for(const peer of peers)for(const channel of peer.channels)channel.onopen?.();
     // Align the end of the handshake to a common warm-up boundary. Native
     // WebCrypto schedules asynchronous jobs outside the virtual JS clock.
-    },Math.max(20,4000-performance.now()));
+    },reorder?20:Math.max(20,4000-performance.now()));
   }
   class SimulatedRTC {
     constructor(){
@@ -35,15 +37,19 @@ function network() {
         close(){this.readyState='closed';this.onclose?.()},
         send(data){
           assert.equal(this.readyState,'open');
+          const packet=JSON.parse(data);
           // A silent outage loses the acknowledgement of an already-delivered
           // shot. The sender must time out and replay it without scoring twice.
-          if(loseAck&&JSON.parse(data).kind==='ack')broken=true;
+          if(loseAck&&packet.kind==='ack')broken=true;
           if(broken)return;
           wirePackets++;
           // Both legs are independently sampled from a fixed 10–30 ms trace.
           seed=(Math.imul(seed,1664525)+1013904223)>>>0;
           const now=Date.now();
-          const due=now+10+Math.floor(seed/4294967296*21);
+          if(packet.kind==='shot')shots.push({data,ordered:this.ordered,at:now});
+          if(packet.kind==='ack')acks.push(packet.id);
+          const delay=delayFor?delayFor(packet,this.ordered):reorder?(this.ordered?30:10):10+Math.floor(seed/4294967296*21);
+          const due=now+delay;
           this.due=this.ordered?Math.max(due,this.due):due;
           setTimeout(()=>{
             const remote=peers[1-side].channels[id];
@@ -76,7 +82,8 @@ function network() {
     close(){this.connectionState='closed'}
   }
   return {
-    SimulatedRTC,
+    SimulatedRTC,shots,acks,
+    blockFast(){for(const peer of peers)peer.channels[1].bufferedAmount=4097},
     loseAcknowledgement(){loseAck=true},
     disconnect(){
       assert(active&&!broken);
@@ -130,3 +137,77 @@ for(const rtt of [80,200]){
   await run(rtt,'direct-to-http');
   await run(rtt,'lost-ack');
 }
+
+// With a blocked ordered stream, the copy arrives first. Drain both copies
+// using the virtual clock and check that exactly one message and ACK remain.
+for(const stalled of [true,false]){
+  const rtc=network({delayFor:({kind},ordered)=>stalled?(kind==='shot'&&ordered?110:10):2});
+  const initial=globalThis.RTCPeerConnection;
+  try{
+    globalThis.RTCPeerConnection=rtc.SimulatedRTC;
+    const report=await measure({rtt:80,seconds:12,posPeriod:16,direct:true});
+    const originals=rtc.shots.filter(s=>s.ordered),copies=rtc.shots.filter(s=>!s.ordered);
+    assert.equal(originals.length,report.sent.shot);
+    assert.equal(copies.length,stalled?originals.length:0,'An early ACK cancels the backup');
+    assert.equal(rtc.acks.length,originals.length,'Only one ACK per shot');
+    assert.equal(report.shotMs.count,originals.length);
+    assert.equal(report.shotMs.max,stalled?18:2);
+    for(const [i,copy] of copies.entries()){
+      assert.equal(copy.data,originals[i].data,'The backup must keep the same ID and payload');
+      assert.equal(copy.at-originals[i].at,8);
+    }
+    console.log(JSON.stringify({test:stalled?'ordered-stall':'early-ack',copies:copies.length,shotMs:report.shotMs}));
+  }finally{
+    if(initial===undefined)delete globalThis.RTCPeerConnection;
+    else globalThis.RTCPeerConnection=initial;
+  }
+}
+
+// Force a later position past the first shot. The second shot was taken
+// after that same position, so only the first pose is stale.
+async function reorderedPose(){
+  const initial=globalThis.RTCPeerConnection,fetch=globalThis.fetch,relay=createRelay();
+  const rtc=network({reorder:true}),messages=[];
+  let host,guest,timer,sent=false,accepted;
+  try{
+    globalThis.RTCPeerConnection=rtc.SimulatedRTC;
+    globalThis.fetch=(path,init)=>relay(new Request(new URL(path,'http://localhost'),init));
+    await new Promise((resolve,reject)=>{
+      timer=setTimeout(()=>reject(Error('Reordered shots timed out')),5000);
+      const handlers={
+        direct:true,
+        onEnd:reason=>reject(Error(reason)),
+        onLink(){
+          if(sent||!host?.direct||!guest?.direct)return;
+          sent=true;
+          host.send({kind:'shot',pair:[2,8,-2,4]});
+          host.send({kind:'pos',point:0,pair:[1.8,8,-2,4]});
+          host.send({kind:'shot',pair:[1.7,8,-2,4]});
+        }
+      };
+      host=openRoom('',{...handlers,onCode(code){
+        guest=openRoom(code,{...handlers,onMessage(packet,meta){
+          messages.push([packet.kind,packet.pair[0],meta?.stalePose]);
+          if(messages.length===3){
+            rtc.blockFast();
+            accepted=host.send({kind:'pos',point:0,pair:[1.6,8,-2,4]});
+            host.send({kind:'shot',pair:[1.5,8,-2,4]});
+          }
+          if(messages.length===4)resolve();
+        }});
+      }});
+    });
+    assert.equal(host.motionInterval,8);
+    assert.equal(accepted,false,'Report a saturated position channel to the sender');
+    assert.deepEqual(messages,[['pos',1.8,undefined],['shot',2,true],['shot',1.7,false],['shot',1.5,false]]);
+    assert(host.direct&&guest.direct,'A dropped optional copy must not force a relay');
+    console.log('Overtaking positions, shot order, stale poses and saturated fast channel OK.');
+  }finally{
+    clearTimeout(timer);
+    host?.close();guest?.close();
+    globalThis.fetch=fetch;
+    if(initial===undefined)delete globalThis.RTCPeerConnection;
+    else globalThis.RTCPeerConnection=initial;
+  }
+}
+await reorderedPose();

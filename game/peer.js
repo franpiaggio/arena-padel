@@ -60,7 +60,9 @@ export function createPeer({ host, signal, onOpen, onData, onClose }) {
     const channel = fast ? positions : reliable
     if (closed || channel?.readyState !== "open") return false
     const text = encode(obj)
-    if (text === null || channel.bufferedAmount > (fast ? 4096 : 65536)) return false
+    // Skip obsolete positions when the uplink stalls. The sender retries
+    // with the latest state, including a stop, once the queue drains.
+    if (text === null || channel.bufferedAmount > (fast ? 512 : 65536)) return false
     try {
       channel.send(text)
       return true

@@ -30,8 +30,8 @@ for(let trial=0;trial<count;trial++){
    let g=pair[i];
    while(mail[i].length&&mail[i][0][0]<=k){
     let msg=mail[i].shift()[1];
-    if(!receive(g,msg)&&msg.kind!=='pos')throw Error(JSON.stringify({state:g.phase,t:g.t,r:g.receiver,score:g.score,msg}));
-    if(msg.kind==='shot'){assert.equal(g.ball.power,msg.power);ready[i]=Math.random()<.83;acc[i]=0}
+    if(!receive(g,msg,fast?{rttMs:40}:undefined)&&msg.kind!=='pos')throw Error(JSON.stringify({state:g.phase,t:g.t,r:g.receiver,score:g.score,msg}));
+    if(msg.kind==='shot'){assert.equal(g.ball.power,msg.power);ready[i]=Math.random()<.83}
    }
    if(g.phase==='serve'&&g.serverId===0&&g.clock>.21){press(g,0,false,0,power());post(i,exchange(g))}
    if(g.phase==='play'&&g.receiver===0&&ready[i]&&(g.players[0].cue||g.players[0].ready)){

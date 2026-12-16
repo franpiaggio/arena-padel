@@ -109,9 +109,66 @@ function interp(seq,t) {
   }
   return seq[0].slice(1);
 }
+// A backhand crosses the chest. Keep the head, shirt and planted feet facing
+// the same way, including when the ball changes sides at the last instant.
+const backReady=[3,8, -4,6, -28, -9,7, -6,3];
+const backLoad=[-1,6, -10,2, -48, -11,6, -12,0];
+const backDrive=[
+  [0,...backReady], [.15,...backLoad],
+  [.34,-4,4, -14,4, -93, -12,6, -15,3],
+  [.5,1,6, -5,5, -45, -10,7, -7,3],
+  [.7,9,4, 10,2, 55, -6,7, 1,6],
+  [.84,9,7, 7,5, 60, -6,7, 3,5], [1,...guard]
+];
+const backHigh=[
+  [0,...backReady], [.13,0,2, -8,-5, -44, -9,3, -9,-6],
+  [.34,-1,-5, -8,-10, -7, -9,5, -8,1],
+  [.52,5,-3, 0,-5, 35, -8,6, -6,7],
+  [.74,10,6, 12,6, 75, -7,8, -4,9], [1,...guard]
+];
+
+function strokeTarget(p,serve,prepare=0){
+ const s=min(1,max(0,p.swing||0)),load=s?0:p.charge||0;
+ const back=s ? p.hand*(p.team?-1:1)<0 : false;
+ const turn=back?-1:1;
+ let arm;
+ if(s)arm=interp(back?(p.high?backHigh:backDrive):(p.high?smash:drive),s);
+ else if(serve)arm=service.map((v,i)=>mix(v,serveLoad[i],load));
+ else if(prepare||load)arm=guard.map((v,i)=>mix(mix(v,takeback[i],load),mix(backReady[i],backLoad[i],load),prepare));
+ else arm=guard;
+ return {arm,load,action:sin(s*PI),serve:serve&&!s?1:0,
+  jump:p.high?sin(min(1,s/.68)*PI):0,
+  twist:turn*sin(s*2*PI)-load*.68*(1-2*prepare)};
+}
+
+// The match resolves contact immediately at swing=.24. Advance only the
+// artwork toward that pose, in sprite units per second, without queuing input.
+export function trackStroke(){
+ const states=new WeakMap();
+ return function sample(p,g,now){
+  const serve=g.phase==='serve'&&g.serverId===p.id;
+  let prepare=0;
+  if(!p.swing&&g.phase==='play'&&p.team===g.receiver&&!g.frozen){
+   const b=g.ball,dx=(b.x+b.vx*.045-p.x)*(p.team?-1:1);
+   prepare=min(1,max(0,-dx*3))*min(1,max(0,3.4-abs(b.y-p.y)))*min(1,max(0,3-abs(dx)));
+  }
+  const next=strokeTarget(p,serve,prepare),prev=states.get(p),dt=prev?now-prev.time:0;
+  if(prev&&dt>=0&&dt<.18){
+   // Start the transfer of weight from rest, not at peak racket speed.
+   const step=!prev.action&&next.action?dt-min(.008,dt*.5):dt;
+   const approach=(a,b,rate)=>a+max(-step*rate,min(step*rate,b-a));
+   for(const k of ['load','action','serve','jump','twist'])next[k]=approach(prev[k],next[k],k==='twist'?19:14);
+   if(next.arm!==prev.arm)next.arm=next.arm.map((v,i)=>approach(prev.arm[i],v,i===4?1440:240));
+  }
+  next.time=now;
+  states.set(p,next);
+  return next;
+ };
+}
+
 export function athlete(ctx,x,y,height,side,pose={}) {
   const {time=0, motion=stepPose(0,0,0), swing=0, charge=0, hand=1, high=false, serve=false, partner=false} = pose;
-  const flip = hand<0 ? -1:1, size=height/48, rear=!side, kit=rear?gold:red, shorts=rear!==partner?navy:chalk;
+  const flip = side?-1:1, size=height/48, rear=!side, kit=rear?gold:red, shorts=rear!==partner?navy:chalk;
   const palette = {'#':ink, h:rear?'#995045':'#564069', H:rear?'#52293a':ink2, W:white,w:ice,b:blue,
     T:honey,t:tan,s:shade, f:rear?'#ffed8e':'#ffbb7b',F:white,Z:'#464779',z:'#312d5d','.':'#0d0d2a'};
   if(partner) Object.assign(palette, {
@@ -161,14 +218,13 @@ export function athlete(ctx,x,y,height,side,pose={}) {
     }
   }
   const {run,weight,forward,brake,bend:compression}=motion;
-  const load=swing?0:charge,s=min(1,max(0,swing)), action=sin(s*PI);
-  const jump=high?sin(min(1,s/.68)*PI):0;
-  const twist=sin(s*2*PI)-load*.68, lean=motion.lean*flip, lateral=motion.side*flip;
+  const {load,action,jump,twist,serve:hold,arm}=pose.stroke??strokeTarget({swing,charge,hand,team:side,high},serve);
+  const lean=motion.lean*flip, lateral=motion.side*flip;
   const support=weight*flip, towardsNet=forward*(rear?-1:1);
   const hip=R(support*1.15+twist*1.5+lean*.75);
-  const waist=R(26.1+.55*sin(time*4.1+side*2)*(1-run)+compression-jump*3+load*1.45+(serve?.55:0));
+  const waist=R(26.1+.55*sin(time*4.1+side*2)*(1-run)+compression-jump*3+load*1.45+hold*.55);
   const top=waist-11,torso=hip+R(lean*3.35+twist*1.85+support*.42);
-  const head=torso+R(lean*1.1)+(serve?1:-1);
+  const head=torso+R(lean*1.1)+R(hold*2)-1;
   const turn=R(1.25*lean+motion.counter*.65*(1-action));
   const feet=flip>0?[motion.left,motion.right]:[motion.right,motion.left];
   function leg(d,step) {
@@ -217,10 +273,8 @@ export function athlete(ctx,x,y,height,side,pose={}) {
   else{leg(1,feet[1]);leg(-1,feet[0])}
   box(hip-4,waist,9,4,shorts[1]);
   box(hip-3,waist+1,7,1,shorts[2]);
-  const carrying=serve&&!s;
-  const base=s?interp(high?smash:drive,s):carrying?service:guard;
-  const windup=carrying?serveLoad:takeback;
-  const [ex,ey,wx,wy,angle,ox,oy,px,py]=load?base.map((v,i)=>mix(v,windup[i],load)):base;
+  const carrying=serve&&!swing;
+  const [ex,ey,wx,wy,angle,ox,oy,px,py]=arm;
   function racket(x,y,angle){
     // The grip turns with the wrist. Place perforations individually to
     // preserve the regular grid when the racket rotates on a coarse grid.
@@ -251,7 +305,7 @@ export function athlete(ctx,x,y,height,side,pose={}) {
   // the stride until the player draws the racket back.
   const sway=motion.counter*flip*(1-action)*(1-load);
   const tuck=run*(1-action)*(1-load);
-  const backView=rear&&!carrying?(1-action)*(1-load):0;
+  const backView=rear?(1-hold)*(1-action)*(1-load):0;
   const handsX=torso+R(.75*sway+2.1*backView);
   const handsY=top+R(-.65*tuck+.45*sway-(rear?1:0)*(1-action));
   const grip=[R(handsX+wx),R(handsY+wy)];

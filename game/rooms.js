@@ -54,9 +54,14 @@ export function openRoom(code, { singles = false, direct = false, onLink, onCode
     const mode = active ? 'direct' : negotiating ? 'connecting' : 'relay'
     const sample = active ? directRtt : httpRtt
     const ms = sample == null || negotiating ? null : Math.max(1, Math.round(sample))
-    if (mode === lastMode && (ms === lastMs || now() - lastUpdate < 850)) return
+    if (mode === lastMode && (ms === lastMs || (lastMs != null && now() - lastUpdate < 850))) return
     lastMode = mode; lastUpdate = now(); lastMs = ms
     onLink?.({mode,ms})
+  }
+
+  function clearDelivery(record) {
+    clearTimeout(record.timer)
+    clearTimeout(record.backup)
   }
 
   function clearPeer() {
@@ -64,7 +69,7 @@ export function openRoom(code, { singles = false, direct = false, onLink, onCode
     active = negotiating = false
     peer?.close()
     peer = cryptoPair = null
-    for (const entry of unacked.values()) clearTimeout(entry.timer)
+    for (const entry of unacked.values()) clearDelivery(entry)
     unacked.clear()
   }
 
@@ -251,14 +256,11 @@ export function openRoom(code, { singles = false, direct = false, onLink, onCode
       report()
     } else if (msg.kind === 'ack') {
       const record = unacked.get(msg.id)
-      if (record) { clearTimeout(record.timer); unacked.delete(msg.id) }
-    } else {
-      if (gameKinds.has(msg.kind) && positive(msg._id)) peer.send({kind:'ack',id:msg._id})
-      deliver(msg)
-    }
+      if (record) { clearDelivery(record); unacked.delete(msg.id) }
+    } else deliver(msg,true)
   }
 
-  function deliver(msg) {
+  function deliver(msg, fromPeer = false) {
     const {_id, _p, ...data} = msg
     if (data.kind === 'pos') {
       if (positive(_p)) {
@@ -272,25 +274,31 @@ export function openRoom(code, { singles = false, direct = false, onLink, onCode
     if (!positive(_id)) { onMessage?.(data); return }
     // During the handover an early shot can arrive before a relay event,
     // or a lost ACK may cause a safe replay through the server.
-    if (_id <= incoming || _id > incoming+64) return
+    if (_id <= incoming || _id > incoming+64 || waiting.has(_id)) return
+    if (fromPeer) peer.send({kind:'ack',id:_id})
     if (_id > incoming+1 && active) schedule(0)
     waiting.set(_id,msg)
     while (waiting.has(incoming+1) && !closed) {
       const {_id:id, _p:last, ...packet} = waiting.get(++incoming)
       waiting.delete(id)
+      // A position on the unordered channel can overtake a reliable shot.
+      // The shot is still authoritative for the ball, but not for movement.
+      const stalePose = packet.kind === 'shot' && (last === 0 || positive(last)) && last < incomingPos
       if (positive(last)) incomingPos = Math.max(incomingPos,last)
-      onMessage?.(packet)
+      onMessage?.(packet,{stalePose})
     }
   }
 
   function send(packet) {
     if (!opened || closed || !packet || typeof packet !== 'object') return false
+    // Direct snapshots are serialized and size-checked synchronously by
+    // the peer. Only queued or replayable messages need a defensive copy.
+    if (active && packet.kind === 'pos') return peer.send({...packet,_p:++outgoingPos},true)
     const json = JSON.stringify(packet)
     if (encoder.encode(json).length > 12000) return false
     const data = JSON.parse(json)
     if (data.kind === 'pos') {
       data._p = ++outgoingPos
-      if (active) { peer.send(data,true); return true }
       if (v2 && remoteV2) { motion = data; return true }
       return relay(data)
     }
@@ -300,6 +308,11 @@ export function openRoom(code, { singles = false, direct = false, onLink, onCode
     const record = {packet:data}
     unacked.set(data._id,record)
     record.timer = setTimeout(() => fallback(true), Math.max(350, (directRtt || 100)*4 + 100))
+    // One best-effort copy can bypass a stalled ordered stream. Keep the
+    // original ID and the reliable delivery path even if this send fails.
+    if (data.kind === 'shot') record.backup = setTimeout(() => {
+      if (active && unacked.get(data._id) === record) peer.send(data,true)
+    },8)
     if (!peer.send(data)) fallback(true)
     return true
   }
@@ -329,6 +342,6 @@ export function openRoom(code, { singles = false, direct = false, onLink, onCode
     send, close:() => stop(), get direct() { return active },
     // On v2, snapshotting faster costs no additional HTTP requests.
     // Each poll picks only the most recent position.
-    get motionInterval() { return active ? 16 : v2 && remoteV2 ? 32 : 130 }
+    get motionInterval() { return active ? 8 : v2 && remoteV2 ? 32 : 130 }
   }
 }

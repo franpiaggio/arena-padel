@@ -1,5 +1,5 @@
 import {warehouse} from './arena.js';
-import {athlete} from './athletes.js';
+import {athlete,trackStroke} from './athletes.js';
 import {trackSteps,projectSteps} from './footwork.js';
 import {clamp,previewAim,SINGLES_HALF} from './engine.js';
 
@@ -158,10 +158,47 @@ function drawNet(c,l){
   box(p-2,T-3,5,2,'#ffcf47');box(p-1,Y-6,3,4,'#ffbf06');
  }
 }
+// Athlete art consists of opaque, integer pixel spans. Compose them in a
+// reusable sprite so each player takes one drawImage on the game canvas.
+function spritePainter(scale){
+ const sprite=document.createElement('canvas');
+ const ox=Math.ceil(scale)+4,oy=Math.ceil(scale*1.5)+4;
+ const w=sprite.width=2*ox,h=sprite.height=oy+Math.ceil(scale*.25)+4;
+ const c=sprite.getContext('2d');
+ if(!c.createImageData||!c.putImageData)return athlete;
+ const frame=c.createImageData(w,h),pixels=new Uint32Array(frame.data.buffer);
+ const colors=new Map(),rgba=new Uint8Array(4),word=new Uint32Array(rgba.buffer);
+ let flip,color,unsupported;
+ const spans={
+  save(){},restore(){},translate(){},scale(s){flip=s},
+  set fillStyle(css){
+   color=colors.get(css);
+   if(color!==undefined)return;
+   if(!/^#[a-f0-9]{6}$/i.test(css)){unsupported=true;return}
+   const rgb=parseInt(css.slice(1),16);
+   rgba[0]=rgb>>16;rgba[1]=rgb>>8;rgba[2]=rgb;rgba[3]=255;
+   color=word[0];colors.set(css,color);
+  },
+  fillRect(x,y,width,height){
+   const u=ox+(flip===1?x:-x-width),v=oy+y;
+   if(u<0||u+width>w||v<0||v+height>h){unsupported=true;return}
+   for(let j=v*w+u; height>0; height--,j+=w)
+    for(let i=j;i<j+width;i++)pixels[i]=color;
+  }
+ };
+ return (ctx,x,y,height,team,pose)=>{
+  pixels.fill(0);unsupported=false;
+  const hand=athlete(spans,x,y,height,team,pose);
+  if(unsupported)return athlete(ctx,x,y,height,team,pose);
+  c.putImageData(frame,0,0);
+  ctx.drawImage(sprite,x-ox,y-oy);
+  return hand;
+ };
+}
 export function createScene(canvas) {
- const steps=trackSteps();
+ const steps=trackSteps(),strokeFrame=trackStroke();
  const ctx=canvas.getContext('2d',{alpha:false}),cache=document.createElement('canvas');
- let l,signature='',tail=[],elapsed=0,previous=null,camera={zoom:1,dx:0,dy:0};
+ let l,paint,signature='',tail=[],lastRally=0,previous=null,camera={zoom:1,dx:0,dy:0};
  function resize(menu,local,buttons,singles=false){
   const w=canvas.clientWidth,h=canvas.clientHeight;
   if(!w||!h)return;
@@ -172,6 +209,7 @@ export function createScene(canvas) {
   if(key===signature)return;
   signature=key;canvas.width=cache.width=width;canvas.height=cache.height=height;
   l=layout(width,height,menu,local,buttons,singles);
+  paint=spritePainter(l.scale);
   camera={zoom:1,dx:0,dy:0};
   ctx.imageSmoothingEnabled=false;
   background(cache.getContext('2d',{alpha:false}),l);
@@ -189,8 +227,8 @@ export function createScene(canvas) {
    ctx.save();ctx.translate(camera.dx,camera.dy);ctx.scale(z,z);
   }
   ctx.drawImage(cache,0,0);
-  if(g!==previous&&g.t<elapsed||g.phase==='serve')tail=[];
-  elapsed=g.t;previous=g;
+  if(g!==previous||lastRally!==g.rally||g.phase==='serve')tail=[];
+  lastRally=g.rally;previous=g;
   const b=g.ball,t=g.t;
   if(!menu&&g.phase==='serve'&&g.players[g.serverId].control>=0){
    const d=g.server?-1:1,s=g.serviceLane;
@@ -232,10 +270,10 @@ export function createScene(canvas) {
   if(g.frozen)tail=[];
   if(g.phase==='play'&&!g.frozen&&t-(tail.at(-1)?.t??-10)>.012)tail.push({...b,t});
   tail=tail.filter(p=>t-p.t<(b.style==='rush'?.24:.115)&&t>=p.t);
-  let [bx,by,bh]=P(b.x,b.y,b.z),ballHand;
+  let [bx,by,bh]=P(b.x,b.y,max(0,b.z)),ballHand;
   function drawBall(){
    if(g.phase==='serve'&&ballHand)[bx,by]=ballHand;
-   if(g.phase==='point'||g.phase==='end'||g.frozen)return;
+   if(g.phase==='point'||g.phase==='end')return;
    const radius=max(2.5,bh*.084);
    if(b.style==='rush'){const glow=ctx.createRadialGradient(bx,by,0,bx,by,radius*4.4);glow.addColorStop(0,'#d8f6ffde');glow.addColorStop(.34,'#62ceff77');glow.addColorStop(1,'#1a91ff00');ctx.fillStyle=glow;ctx.fillRect(bx-radius*5,by-radius*5,radius*10,radius*10)}
    ctx.save();
@@ -256,9 +294,9 @@ export function createScene(canvas) {
    const [x,y,h]=P(b.x,b.y);ellipse(x,y,h*.081,h*.035,'#122956ab')
   }
   const glyphs={V:[5,5,5,5,2],O:[7,5,5,5,7],S:[7,4,7,1,7],J:[7,1,1,5,7],1:[2,6,2,2,7],2:[7,1,7,4,7]};
-  function marker(x,y,h,p,col){
+  function marker(x,y,h,p,col,jump){
    const label=g.mode==='local'||g.mode==='coop'?'J'+(p.control+1):'VOS';
-   const k=1, yy=R(y-h)-6-(p.high&&p.swing?7:0),w=label.length*4+4;
+   const k=1, yy=R(y-h)-6-R(jump*7),w=label.length*4+4;
    if(p.charge>0){
     const full=p.charge===1, left=clamp(R(x)-21,1,W-43),top=yy-14;
     box(left,top,43,9,ink);
@@ -301,9 +339,12 @@ export function createScene(canvas) {
     for(const foot of [motion.left,motion.right]){
      ellipse(x+foot.x*h/48,y+foot.ground*h/48,h*.10,h*.025,foot.lift<1?'#0a153d99':'#12173845');
     }
-    const hand=athlete(ctx,R(x),R(y),R(h),p.team,{time:t+i*1.84,partner:i>=2,motion,swing:p.swing,charge:p.charge,hand:p.hand,high:p.high,serve:g.phase==='serve'&&g.serverId===i});
+    // Keep direct vector rendering during the cinematic fractional zoom.
+    const drawPlayer=fx&&!menu?athlete:paint;
+    const stroke=strokeFrame(p,g,now/1000);
+    const hand=drawPlayer(ctx,R(x),R(y),R(h),p.team,{time:t+i*1.84,partner:i>=2,motion,stroke,swing:p.swing,serve:g.phase==='serve'&&g.serverId===i});
     if(hand)ballHand=hand;
-    if(!menu&&p.control>=0)marker(x,y,h,p,color);
+    if(!menu&&p.control>=0)marker(x,y,h,p,color,stroke.jump);
   }
   function drawTeam(i){
    if(g.singles){player(i);return}

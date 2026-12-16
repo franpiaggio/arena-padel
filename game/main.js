@@ -30,7 +30,7 @@ export function createPositionSender(){
  let sentAt=-Infinity,repeatAt=Infinity,previous='',previousRoute,wasMoving=false;
  return (room,g,now)=>{
   const direct=room.direct;
-  const interval=room.motionInterval??(direct?16:130);
+  const interval=room.motionInterval??(direct?8:130);
   if(direct===previousRoute&&now-sentAt<interval)return;
   const pair=positions(g),velocity=motion(g),point=g.score[0]+g.score[1];
   const signature=point+'|'+pair.join(',')+'|'+velocity.join(',');
@@ -66,7 +66,7 @@ export function mount(root, { localRooms = false } = {}){
  let buttons=touch||innerWidth<710;
  let cup=false,cupStage=0,singles=false;
  let demo=match('demo'),game=null,mode='solo',difficulty=1,at='home',prev='home',paused=false,guest=false,room=null,code='',rematch=false,remoteWants=false;
- let frame,timer,drawnAt=0,last=performance.now(),acc=0,lastNote='',lastScore='',lastBoard='',lastSound=0;
+ let frame,timer,wake,drawnAt=0,last=performance.now(),acc=0,lastNote='',lastScore='',lastBoard='',lastSound=0;
  let keys=new Set(),pointers=new Map(),stick=blank(),guided=false,energyReady=[false,false];
  const fullEl=()=>document.fullscreenElement||document.webkitFullscreenElement;
  const canFull=document.fullscreenEnabled||document.webkitFullscreenEnabled;
@@ -81,6 +81,7 @@ export function mount(root, { localRooms = false } = {}){
   if(buttons&&at==='game')tools.prepend(tools.lastElementChild)
  }
  function size(){
+  for(const q of pointers.values())q.bounds=null;
   buttons=touch||innerWidth<710;
   root.classList.toggle('two',at==='game'&&buttons&&mode==='local');
   root.classList.toggle('coop',at==='game'&&mode==='coop');
@@ -106,6 +107,7 @@ export function mount(root, { localRooms = false } = {}){
    board.querySelectorAll('.pushed').forEach(el=>el.classList.remove('pushed'));
  }
  function leave(){
+  cancelWake();
   if(room){room.close();room=null}
   guest=paused=rematch=remoteWants=false;code='';linkState=null;game=null;resetInput()
  }
@@ -141,7 +143,7 @@ export function mount(root, { localRooms = false } = {}){
  }
  function pause(fromPeer=false){
   if(!game||game.phase==='end')return;
-  paused=true;
+  paused=true;cancelWake();
   if(!fromPeer&&room)room.send({kind:'pause',value:true});
   show('pause',modal('Pausa',movement(assists,twoPlayers()?2:1)+btn('resume','Seguir jugando','play','primary')+btn('help','Cómo jugar','help')+(room?'':btn('restart','Reiniciar'))+(buttons&&mode==='local'?link('pausesound',sfx.muted?'Activar sonido':'Silenciar',sfx.muted?'mute':'sound'):'')+link('home','Salir al menú'),'resume',fromPeer?'<p>Tu rival pausó la partida.</p>':''))
  }
@@ -184,11 +186,17 @@ export function mount(root, { localRooms = false } = {}){
     show('waiting',modal(singles?'Singles · 1 vs 1':'Dobles · 2 vs 2','<div class="roomcode">'+c+'</div><p>Esperando a tu rival…</p>'+btn('copy','Copiar enlace','link','primary')+link('multi','Cancelar'),'multi','<p>Compartí el enlace o el código. La sala vence en 5 minutos.</p>'))
    },
    onOpen(roomSingles){singles=!!roomSingles;start('online')},
-   onMessage(msg){
+   onMessage(msg,meta){
     if(!game||!msg||typeof msg!=='object')return;
-    if(msg.kind==='pos'){receive(game,msg);return}
+    // Only locally measured peer RTT can guide remote motion prediction.
+    const rttMs=linkState?.mode==='direct'?linkState.ms:0;
+    if(msg.kind==='pos'){receive(game,msg,{rttMs});return}
     if(msg.kind==='shot'||msg.kind==='point'){
-     if(receive(game,msg)){acc=0;last=performance.now();if(game.phase==='end'){paused=false;finish()}}
+     // Network arrivals must not discard the movement since the last frame.
+     if(receive(game,msg,{...meta,rttMs})){
+      playEvents(game);
+      if(game.phase==='end'){paused=false;finish()}
+     }
      return
     }
     if(msg.kind==='pause')msg.value?pause(true):resume(true);
@@ -282,7 +290,8 @@ export function mount(root, { localRooms = false } = {}){
   const a=axes(i);charges.cancel(i);
   const special=room&&canSuper(game,game.players[0]);
   if(!rush(game,i,a.x,a.y))sfx.play('miss');
-  else if(special&&takeOnlineShot(game,i))room.send(exchange(game))
+  else if(special&&takeOnlineShot(game,i))room.send(exchange(game));
+  playEvents(game);
  }
  function strike(i,lob,power=0,pointer){
   if(at!=='game'||!game||paused)return;
@@ -294,6 +303,7 @@ export function mount(root, { localRooms = false } = {}){
   p.aimPreview=null;
   press(game,i,lob,aim,power,depth);
   if(room&&((serving&&game.phase==='play')||takeOnlineShot(game,i)))room.send(exchange(game));
+  playEvents(game);
  }
  on(root,'click',e=>{
    const act=e.target.closest('[data-act]')?.dataset.act;if(act)action(act);
@@ -325,7 +335,7 @@ export function mount(root, { localRooms = false } = {}){
   if(k==='KeyK'&&twoPlayers())releaseHit(1,k);
  });
  function moveStick(e,q){
-  const r=q.el.getBoundingClientRect(),dx=e.clientX-r.left-r.width/2,dy=e.clientY-r.top-r.height/2;
+  const r=(q.bounds??=q.el.getBoundingClientRect()),dx=e.clientX-r.left-r.width/2,dy=e.clientY-r.top-r.height/2;
   const d=Math.max(r.width*.3,Math.hypot(dx,dy)),x=dx/d,y=dy/d;
   stick[q.i]=stickInput(x,y);
   const k=q.i&&mode==='local'?-1:1;
@@ -393,6 +403,9 @@ export function mount(root, { localRooms = false } = {}){
  on(document,'visibilitychange',()=>{resetInput();if(document.hidden&&at==='game'&&!paused)pause()});
  on(window,'resize',size);on(document,'fullscreenchange',drawTools);on(document,'webkitfullscreenchange',drawTools);
  const observe=new ResizeObserver(size);observe.observe(canvas);
+ function labelText(el,value){
+  if(el.textContent!==value)el.textContent=value;
+ }
  function updateHUD(){
   let g=game;if(!g)return;
   const local=mode==='local';
@@ -412,7 +425,7 @@ export function mount(root, { localRooms = false } = {}){
    }
    const armed=p.energy>=SPECIAL_COST,available=canSuper(g,p);
    if(armed&&!energyReady[p.control]){sfx.play('loaded');navigator.vibrate?.([12,40,12])}energyReady[p.control]=armed;
-   const meter=$('#energy'+p.control);if(meter){meter.style.setProperty('--energy',p.energy+'%');meter.classList.toggle('charged',armed);meter.classList.toggle('available',available);meter.querySelector('em').textContent=Math.floor(p.energy)}
+   const meter=$('#energy'+p.control);if(meter){meter.style.setProperty('--energy',p.energy+'%');meter.classList.toggle('charged',armed);meter.classList.toggle('available',available);labelText(meter.querySelector('em'),String(Math.floor(p.energy)))}
    if(!buttons)continue;
    const pad=$('.pad.p'+p.control);
    if(!pad)continue;
@@ -424,8 +437,8 @@ export function mount(root, { localRooms = false } = {}){
    hit.classList.toggle('loaded',p.charge===1);
    if(p.charge>0)hit.style.setProperty('--fill',Math.round(p.charge*360)+'deg');
   }
-  const rally=$('#rally');if(rally){rally.textContent=g.phase==='play'?g.rally+(g.rally===1?' golpe':' golpes'):cup?'Ronda '+(cupStage+1)+'/3':'';}
-  const shot=$('#shotcall'),dramatic=!!cinema.visual();if(shot){shot.textContent=dramatic?'¡SUPER!':g.phase==='play'&&g.shotTime>0?g.shotText:'';shot.classList.toggle('perfect',g.perfect>0);shot.classList.toggle('cinematic',dramatic)}
+  const rally=$('#rally');if(rally)labelText(rally,g.phase==='play'?g.rally+(g.rally===1?' golpe':' golpes'):cup?'Ronda '+(cupStage+1)+'/3':'');
+  const shot=$('#shotcall'),dramatic=!!cinema.visual();if(shot){labelText(shot,dramatic?'¡SUPER!':g.phase==='play'&&g.shotTime>0?g.shotText:'');shot.classList.toggle('perfect',g.perfect>0);shot.classList.toggle('cinematic',dramatic)}
   let n='',style='';
   if(g.phase==='serve'){
    const p=g.players[g.serverId],human=p.control>=0;
@@ -442,22 +455,33 @@ export function mount(root, { localRooms = false } = {}){
   }
   if(g.phase==='play'){
    const receiver=g.players[g.cover];
-   if(!twoPlayers()&&!guided&&receiver?.control>=0&&g.rally<=2&&g.clock<.8){
+   if(mode!=='online'&&!twoPlayers()&&!guided&&receiver?.control>=0&&g.rally<=2&&g.clock<.8){
     n=assists[receiver.control]?'Golpeá con el aro blanco o verde':buttons?'Movete con la palanca y tocá Golpe':'Movete con las flechas y usá Espacio';style='tip'
    }
    if(g.rally>=3||g.rally===2&&g.receiver===1)guided=true;
   }
   if(lastNote!==n){$('#notice').innerHTML=n;$('#notice').className=style;lastNote=n}
+  if(g.phase==='end'&&at==='game')finish();
+ }
+ function playEvents(g){
+  const local=g.mode==='local';
   for(let e of g.events)if(e.n>lastSound){
    sfx.play((e.type==='end'||e.type==='point')&&g.point===1&&!local?'lose':e.type);lastSound=e.n;
    if(e.type==='rush')navigator.vibrate?.([25,25,30]);else if(e.type==='sweet'||e.type==='smash'||e.type==='power')navigator.vibrate?.(9)
   }
-  if(g.phase==='end'&&at==='game')finish();
  }
- function loop(now){
-  const dt=clamp((now-last)/1000,0,.065);last=now;
-  let g=game||demo;
-  if(!paused){
+ function cancelWake(){clearTimeout(wake);wake=undefined}
+ function activeDirect(){
+  return room?.direct&&!paused&&game&&(game.phase==='play'||game.phase==='serve');
+ }
+ // Share one monotonic clock between display frames and contact checks.
+ // A 30/60 Hz display should not hold back a queued volley or a position.
+ function betweenFrames(){
+  wake=undefined;
+  if(activeDirect())simulate(game,performance.now());
+ }
+ function simulate(g,now){
+    const dt=clamp((now-last)/1000,0,.065);last=now;
     // Resolve a team's shots on its own device. Keep steering live while
     // a return or score from the other side is on its way.
     acc+=cinema.advance(g,dt);
@@ -469,7 +493,20 @@ export function mount(root, { localRooms = false } = {}){
       if(cinema.observe(g)){acc=0;break}
     }
     if(room&&game&&(g.phase==='play'||g.phase==='serve'))sendPosition(room,g,now);
-    if(game){charges.update(game,now);updateHUD()}
+    if(game){
+     charges.update(game,now);
+     if(g.seq>lastSound)playEvents(g);
+     if(activeDirect()&&wake===undefined){
+      const untilTick=cinema.visual()?1/120:1/120-acc;
+      wake=setTimeout(betweenFrames,Math.max(1,Math.ceil(untilTick*1000)));
+     }
+    }
+ }
+ function loop(){
+  const now=performance.now(),g=game||demo;
+  if(!paused){
+   simulate(g,now);
+   if(game)updateHUD();
   }
   if(!drawnAt||(!paused&&(game?g.phase!=='end':now-drawnAt>=30))){
    scene.draw(g,now,cinema.visual());drawnAt=now;
@@ -482,5 +519,5 @@ export function mount(root, { localRooms = false } = {}){
  else if(invite && !localRooms) multi();
  else if(invite){join(invite[1].toUpperCase());history.replaceState(null,'',location.pathname+location.search)}
  frame=requestAnimationFrame(loop);
- return ()=>{cancelAnimationFrame(frame);cleanup.abort();observe.disconnect();room?.close();sfx.destroy();clearTimeout(timer)}
+ return ()=>{cancelWake();cancelAnimationFrame(frame);cleanup.abort();observe.disconnect();room?.close();sfx.destroy();clearTimeout(timer)}
 }

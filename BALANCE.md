@@ -1,5 +1,31 @@
 # Cómo se calibró Arena Padel
 
+## Directa y continuidad del golpe · v11
+
+El motor revisa los contactos entre fotogramas y envía el golpe al resolverlo. Si el rival tarda más de 8 ms en confirmar la recepción, también se envía una copia por el canal de movimiento. Las dos llevan el mismo identificador y el receptor aplica la primera una sola vez. Los mensajes atrasados ya no devuelven a un jugador a una posición anterior.
+
+Para cada prueba de movimiento, un jugador cruza el centro de la cancha a 7 m/s. Se mide cuánto más tarde cruza en la simulación rival. Se repiten 80 carreras por escenario con variaciones de hasta 4 ms por tramo. Los valores representan el desfase del movimiento antes de dibujar la pantalla. El ping de la red se mantiene fijo.
+
+| Ping simulado | Posiciones por segundo | Sin compensación | Con compensación |
+| --- | ---: | ---: | ---: |
+| 20 ms | 60 | 13,3 ms | 4,1 ms |
+| 40 ms | 60 | 24,2 ms | 6,1 ms |
+| 40 ms | 120 | 24,1 ms | 6,2 ms |
+| 80 ms | 60 | 43,4 ms | 12,1 ms |
+
+El movimiento se anticipa hasta 22 cm tras confirmar la dirección. La pelota recupera hasta 41,7 ms de vuelo en el campo de origen antes de llegar a la red. Las voleas muy próximas a la red y el supergolpe conservan su ritmo original.
+
+En la prueba de congestión se simularon 110 ms para el canal ordenado y 10 ms para el rápido. Los 13 golpes llegaron una sola vez en 18 ms. Con 10 a 30 ms de tránsito simulado entre pares, la mediana de entrega fue de 20 ms y el percentil 95 de 28 ms. El resultado real depende de la red y de cada equipo.
+
+Se completaron 1.200 partidos simulados con marcadores coincidentes, 600 por formato. Las pruebas de animación revisan la continuidad de 5.376 poses a 30, 60 y 120 Hz.
+
+```sh
+npm test
+npm run test:latency
+node tests/network.mjs 300 fast
+node tests/network.mjs 300
+```
+
 ## Respuesta online · v10
 
 La ruta directa usa canales de datos WebRTC. El canal de golpes mantiene el orden y confirma los mensajes. El de movimiento prioriza la posición más reciente, hasta unas 60 veces por segundo. Si la pelota ya está al alcance, la entrada del jugador envía la devolución en ese instante. Si se anticipa, el motor conserva la ventana normal de contacto.

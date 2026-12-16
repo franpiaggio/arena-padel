@@ -325,3 +325,12 @@ input::placeholder{color:#98a5b6}input:focus{outline:none;border-color:var(--gol
  .rallybar:has(#route){left:44%;gap:4px}
  .rallybar:has(#route) .meter{width:34px}
 }
+
+/* Small landscape screens need the area above the baseline for the returner. */
+@media (min-aspect-ratio: 3/2) and (max-height: 610px) {
+ .rallybar:has(#route) ~ #shotcall,
+ main:not(.two) .rallybar:has(#route) ~ #notice.serving {
+  left:85%;top:calc(var(--top) + 64px);max-width:26vw;white-space:normal;
+ }
+ main:not(.two) .rallybar:has(#route) ~ #notice.serving {flex-direction:column}
+}
