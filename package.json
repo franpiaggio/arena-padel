@@ -1,0 +1,24 @@
+{
+  "name": "arena-padel",
+  "private": true,
+  "type": "module",
+  "description": "Pádel arcade de dobles para teclado y pantalla táctil.",
+  "engines": {
+    "node": ">=18"
+  },
+  "scripts": {
+    "start": "node scripts/serve.mjs",
+    "test": "node --test tests/arcade.mjs tests/charge.mjs tests/cinematic.mjs tests/doubles.mjs tests/footwork.mjs tests/power.mjs tests/static.mjs",
+    "test:network": "node tests/network.mjs",
+    "test:balance": "node tests/balance.mjs",
+    "test:reach": "node tests/reachability.mjs",
+    "test:difficulty": "node tests/difficulty.mjs",
+    "start:rooms": "node scripts/serve.mjs --rooms",
+    "test:rooms": "node tests/rooms.mjs"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/franpiaggio/arena-padel.git"
+  },
+  "homepage": "https://franpiaggio.github.io/arena-padel/"
+}

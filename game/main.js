@@ -1,0 +1,392 @@
+import {createScene} from './scene.js';
+import {audio} from './audio.js';
+import {createCharges} from './charge.js';
+import {createCinematic} from './cinematic.js';
+import {match, tick, press, rush, clamp, onlineMatch, exchange, receive, positions, SPECIAL_COST, RUSH_COST, canSuper} from './engine.js';
+import {openRoom} from './rooms.js';
+import {menu,btn,link,modal,help,hud,util,movement,multiplayer} from './ui.js';
+
+const blank=()=>[{x:0,y:0},{x:0,y:0}];
+export function mount(root, { localRooms = false } = {}){
+ const $=q=>root.querySelector(q);
+ const screen=$('#screen'),tools=$('#tools'),board=$('#hud'),canvas=$('#court'),status=$('#status');
+ const scene=createScene(canvas),cinema=createCinematic(),sfx=audio(),cleanup=new AbortController();
+ const on=(el,type,fn)=>el.addEventListener(type,fn,{signal:cleanup.signal});
+ const touch=matchMedia('(any-pointer: coarse)').matches||navigator.maxTouchPoints>0;
+ const charges=createCharges(()=>{sfx.play('loaded');navigator.vibrate?.(10)});
+ const assists=[false,false];
+ for(let i=0;i<2;i++)try{assists[i]=localStorage.getItem('rush.assist.'+i)==='1'}catch{}
+ const twoPlayers=()=>mode==='local'||mode==='coop';
+ let lastPosition='',sentAt=0;
+ let buttons=touch||innerWidth<710;
+ let cup=false,cupStage=0;
+ let demo=match('demo'),game=null,mode='solo',difficulty=1,at='home',prev='home',paused=false,guest=false,room=null,code='',rematch=false,remoteWants=false;
+ let frame,timer,drawnAt=0,last=performance.now(),acc=0,lastNote='',lastScore='',lastBoard='',lastSound=0;
+ let keys=new Set(),pointers=new Map(),stick=blank(),guided=false,energyReady=[false,false];
+ const fullEl=()=>document.fullscreenElement||document.webkitFullscreenElement;
+ const canFull=document.fullscreenEnabled||document.webkitFullscreenEnabled;
+ function toast(msg){status.textContent=msg;clearTimeout(timer);timer=setTimeout(()=>status.textContent='',2650)}
+ function drawTools(){
+  root.classList.toggle('two',at==='game'&&buttons&&mode==='local');
+  root.classList.toggle('coop',at==='game'&&mode==='coop');
+  tools.innerHTML=(at==='home'||at==='game')?
+   util('sound',sfx.muted?'Activar sonido':'Silenciar',sfx.muted?'mute':'sound')+
+   (canFull?util('fullscreen',fullEl()?'Salir de pantalla completa':'Pantalla completa',fullEl()?'small':'full'):'')+
+   (at==='game'?util('pause','Pausa','pause'):''):'';
+  if(buttons&&at==='game')tools.prepend(tools.lastElementChild)
+ }
+ function size(){
+  buttons=touch||innerWidth<710;
+  root.classList.toggle('two',at==='game'&&buttons&&mode==='local');
+  root.classList.toggle('coop',at==='game'&&mode==='coop');
+  scene.resize(!game,mode==='local',buttons);drawnAt=0;
+  const k=game?[mode,buttons].join('-'):'';
+  if(lastBoard!==k){
+   drawTools();lastBoard=k;
+   board.innerHTML=k?hud(mode,buttons):'';
+   lastScore=lastNote='';
+   resetInput();
+  }
+ }
+ function show(name,content){
+  at=name;screen.innerHTML=content;drawTools();size();
+  if(name!=='game')resetInput()
+ }
+ function resetInput(){
+   charges.clear();keys.clear();pointers.clear();stick=blank();
+   board.querySelectorAll('.hit').forEach(el=>{el.style.removeProperty('--fill');el.classList.remove('charging','loaded')});
+   board.querySelectorAll('.stick i').forEach(el=>el.style.transform='');
+   board.querySelectorAll('.pushed').forEach(el=>el.classList.remove('pushed'));
+ }
+ function leave(){
+  if(room){room.close();room=null}
+  guest=paused=rematch=remoteWants=false;code='';game=null;resetInput()
+ }
+ function home(){
+  leave();cup=false;cupStage=0;mode='solo';show('home',menu)
+ }
+ function multi(){
+  leave();
+  if (!localRooms) return show('multi', multiplayer(location.hash));
+  show('multi',modal('Multijugador',movement(assists)+btn('local','Misma pantalla','pad','primary')+btn('create','Crear sala','world')+btn('join','Unirme a sala','people'),'home'))
+ }
+ function solo(){
+  show('solo',modal('Dobles',movement(assists)+btn('lvl0','Fácil · Defensa')+btn('lvl1','Normal · Mixto','','primary')+btn('lvl2','Difícil · Ataque')+btn('cup','Copa Arena','trophy'),'home','<p>Jugás con un compañero de la CPU. La Copa Arena son tres partidos de dificultad creciente.</p>'))
+ }
+ function start(next,level=1){
+  mode=next;difficulty=level;game=next==='online'?onlineMatch(guest,assists):match(mode,level,assists);lastPosition='';sentAt=0;lastSound=acc=0;
+  paused=rematch=remoteWants=false;lastNote=lastScore='';guided=false;energyReady=[false,false];cinema.observe(game);resetInput();last=performance.now();
+  show('game','');
+ }
+ function instructions(){
+  prev=at;
+  show('help',modal('Cómo jugar',help(twoPlayers(),buttons,mode==='coop')+btn('back','Entendido','','primary')))
+ }
+ function pause(fromPeer=false){
+  if(!game||game.phase==='end')return;
+  paused=true;
+  if(!fromPeer&&room)room.send({kind:'pause',value:true});
+  show('pause',modal('Pausa',movement(assists,twoPlayers()?2:1)+btn('resume','Seguir jugando','play','primary')+btn('help','Cómo jugar','help')+(room?'':btn('restart','Reiniciar'))+(buttons&&mode==='local'?link('pausesound',sfx.muted?'Activar sonido':'Silenciar',sfx.muted?'mute':'sound'):'')+link('home','Salir al menú'),'resume',fromPeer?'<p>Tu rival pausó la partida.</p>':''))
+ }
+ function resume(fromPeer=false){
+  if(!game||game.phase==='end')return;
+  paused=false;last=performance.now();
+  if(!fromPeer&&room)room.send({kind:'pause',value:false});
+  show('game','')
+ }
+ function finish(){
+  let win=game.score[0]>game.score[1],title=mode==='local'?'Ganó el equipo '+(win?'1':'2'):win?'¡Ganaron!':'Ganó '+(room?'el rival':'la CPU');
+  if(cup&&win)title=cupStage===2?'¡Campeón de Arena!':'¡Ronda superada!';
+  const advance=cup&&win&&cupStage<2?btn('cupNext','Siguiente ronda','play','primary'):'';
+  const stat=game.stats;
+  show('end',modal(title,advance+(rematch?'<p>Esperando a tu rival…</p>':advance?'':btn('restart',remoteWants?'Aceptar revancha':cup?'Reintentar ronda':'Revancha','play','primary'))+link('home','Volver al menú'),'', '<div class="big">'+game.score[0]+' <b>'+game.score[1]+'</b></div><p>Mejor peloteo · '+game.best+' golpes · '+stat.perfects[0]+' perfectos</p>'+(cup?'<p>Copa Arena · Ronda '+(cupStage+1)+' de 3</p>':'')))
+ }
+ function requestRematch(){
+   if(!room){start(mode,difficulty);return}
+   rematch=true;room.send({kind:'rematch'});finish();
+   if(remoteWants)start('online');
+ }
+ function join(prefill=''){
+  show('join',modal('Unirme a sala','<input id="code" name="code" maxlength="6" inputmode="text" autocapitalize="characters" spellcheck="false" autocomplete="off" placeholder="CÓDIGO" aria-label="Código de sala">'+btn('enter','Conectar','world','primary'),'multi','<p>Ingresá el código de seis caracteres.</p>'));
+  $('#code').value=prefill;
+  if(!touch)$('#code').focus();
+ }
+ function connect(id){
+  if(id&&!/^[A-HJ-NP-Z2-9]{6}$/.test(id)){toast('Revisá el código de seis caracteres.');return}
+  leave();guest=!!id;
+  show('waiting',modal(guest?'Conectando':'Creando sala','<p>Un momento…</p>'+link('multi','Cancelar'),'multi'));
+  room=openRoom(id,{
+   onCode(c){
+    code=c;
+    show('waiting',modal('Sala privada','<div class="roomcode">'+c+'</div><p>Esperando a tu rival… Cada uno juega con un compañero de la CPU.</p>'+btn('copy','Copiar enlace','link','primary')+link('multi','Cancelar'),'multi','<p>Compartí el enlace o el código. La sala vence en 5 minutos.</p>'))
+   },
+   onOpen(){start('online')},
+   onMessage(msg){
+    if(!game||!msg||typeof msg!=='object')return;
+    if(msg.kind==='pos'){receive(game,msg);return}
+    if(msg.kind==='shot'||msg.kind==='point'){
+     if(receive(game,msg)){acc=0;last=performance.now();if(game.phase==='end'){paused=false;finish()}}
+     return
+    }
+    if(msg.kind==='pause')msg.value?pause(true):resume(true);
+    if(msg.kind==='rematch'&&game.phase==='end'){
+     remoteWants=true;
+     if(rematch)start('online');else finish()
+    }
+   },
+   onEnd:reason=>{multi();toast(reason)}
+  })
+ }
+ const action=async(id)=>{
+  if(id==='pausesound'){sfx.toggle();pause();return}
+  if(id==='sound'){sfx.toggle();drawTools();return}
+  sfx.enable();sfx.play('tap');
+  if(id==='fullscreen'){
+   try{
+    if(fullEl())await (document.exitFullscreen||document.webkitExitFullscreen).call(document);
+    else await (root.requestFullscreen||root.webkitRequestFullscreen).call(root);
+   }catch{toast('Pantalla completa no disponible.')}return
+  }
+  if(/^move[01][01]$/.test(id)){
+   const i=+id[4],enabled=id[5]==='1';
+   assists[i]=enabled;
+   if(game)game.assists[i]=enabled;
+   try{localStorage.setItem('rush.assist.'+i,enabled?'1':'0')}catch{}
+   for(let n of [0,1])document.querySelector('[data-act="move'+i+n+'"]')?.setAttribute('aria-pressed',String(n===+enabled));
+   return;
+  }
+  switch(id){
+   case 'home':home();break;
+   case 'back':prev==='pause'?pause():home();break;
+   case 'solo':solo();break;
+   case 'multi':multi();break;
+   case 'local':localChoice();break;
+   case 'coopStart':start('coop');break;
+   case 'localStart':start('local');break;
+   case 'lvl0':case 'lvl1':case 'lvl2':cup=false;start('solo',+id.slice(-1));break;
+   case 'cup':cup=true;cupStage=0;start('solo',0);break;
+   case 'cupNext':if(cup&&cupStage<2){cupStage++;start('solo',cupStage)}break;
+   case 'pause':pause();break;
+   case 'resume':resume();break;
+   case 'restart':requestRematch();break;
+   case 'help':instructions();break;
+   case 'create':connect('');break;
+   case 'join':join();break;
+   case 'enter':{let str=$('#code').value.trim().toUpperCase();if(str.length!==6){toast('Ingresá los seis caracteres.');return}connect(str);break}
+   case 'copy':{
+    const url=new URL(location.href);url.search='';url.hash='sala='+code;
+    try{await navigator.clipboard.writeText(url.href);toast('Enlace copiado')}catch{
+     if(navigator.share)navigator.share({url:url.href,title:'Arena Padel'}).catch(()=>{});else toast('Compartí el código '+code)
+    }break;
+   }
+  }
+ }
+ function localChoice(){
+  const text=buttons?'En pareja juegan juntos desde abajo. Enfrentados, cada uno tiene un compañero de la CPU.':'Jueguen juntos contra la CPU o enfréntense con un compañero de la CPU por lado.';
+  const keys=buttons?'':'<div class="keys"><b style="color:var(--gold)">J1</b> <kbd>WASD</kbd> <kbd>F</kbd> <kbd>G</kbd> <kbd>Q</kbd></div><div class="keys"><b style="color:var(--coral)">J2</b> <kbd>↑←↓→</kbd> <kbd>K</kbd> <kbd>L</kbd> <kbd>O</kbd></div>';
+  show('local',modal('Misma pantalla',movement(assists,2)+keys+btn('coopStart','En pareja','people','primary')+btn('localStart','Enfrentados','pad'),'multi','<p>'+text+'</p>'))
+ }
+ function axes(i){
+  if(i===1&&room)return {x:0,y:0};
+  const isKey=k=>keys.has(k)?1:0;
+  const range=(v)=>clamp(v,-1,1);
+  const arrows=i===1||!twoPlayers();
+  return {x:range(stick[i].x+(i?0:isKey('KeyD')-isKey('KeyA'))+(arrows?isKey('ArrowRight')-isKey('ArrowLeft'):0)),
+   y:range(stick[i].y+(i?0:isKey('KeyS')-isKey('KeyW'))+(arrows?isKey('ArrowDown')-isKey('ArrowUp'):0))}
+ }
+ function startHit(i,source){charges.start(game,i,source,performance.now())}
+ function releaseHit(i,source,aim,depth){
+  const power=charges.release(game,i,source,performance.now());
+  if(power!==null)strike(i,false,aim,power,depth);
+ }
+ function turbo(i){if(at!=='game'||paused||!game)return;const a=axes(i);charges.cancel(i);if(!rush(game,i,a.x,a.y))sfx.play('miss')}
+ function strike(i,lob,aim=axes(i).x,power=0,depth){
+  if(at!=='game'||!game||paused)return;
+  const serving=game.phase==='serve'&&game.players[game.serverId].control===i;
+  if(lob)charges.cancel(i);
+  const p=game.players.find(p=>p.control===i);
+  const forward=depth??(p?.team?axes(i).y:-axes(i).y);
+  press(game,i,lob,aim,power,forward);
+  if(room&&serving&&game.phase==='play')room.send(exchange(game));
+ }
+ on(root,'click',e=>{
+   const act=e.target.closest('[data-act]')?.dataset.act;if(act)action(act);
+ });
+ on(root,'contextmenu',e=>{if(e.target.tagName!=='INPUT')e.preventDefault()});
+ on(window,'keydown',e=>{
+  if(e.ctrlKey||e.altKey||e.metaKey)return;
+  if(e.code==='Escape'&&!e.repeat){
+   if(at==='game')action('pause');else if(at==='pause')action('resume');else if(at==='help')action('back');else if(at!=='home')action('home');return
+  }
+  if(at==='join'&&e.code==='Enter'){action('enter');return}
+  if(at!=='game')return;
+  const {code:k}=e;
+  if(!['Space','KeyF','KeyG','KeyK','KeyL','KeyW','KeyA','KeyS','KeyD','ShiftLeft','ShiftRight','ArrowUp','ArrowDown','ArrowLeft','ArrowRight','KeyP','KeyQ','KeyO'].includes(k))return;
+  e.preventDefault();if(e.repeat)return;
+  keys.add(k);sfx.enable();
+  if(k==='KeyP')action('pause');
+  if(['Space','KeyF'].includes(k))startHit(0,k);
+  if(['KeyG','ShiftLeft','ShiftRight'].includes(k))strike(0,true);
+  if(twoPlayers()&&k==='KeyK')startHit(1,k);
+  if(twoPlayers()&&k==='KeyL')strike(1,true);
+  if(k==='KeyQ')turbo(0);
+  if(twoPlayers()&&k==='KeyO')turbo(1);
+ });
+ on(window,'keyup',e=>{
+  const k=e.code;
+  if(!keys.delete(k)||at!=='game')return;
+  if(k==='Space'||k==='KeyF')releaseHit(0,k);
+  if(k==='KeyK'&&twoPlayers())releaseHit(1,k);
+ });
+ function moveStick(e,q){
+  const r=q.el.getBoundingClientRect(),dx=e.clientX-r.left-r.width/2,dy=e.clientY-r.top-r.height/2;
+  const d=Math.max(r.width*.3,Math.hypot(dx,dy)),x=dx/d,y=dy/d;
+  const filter=v=>Math.abs(v)<.23?0:clamp(v*1.23,-1,1);
+  stick[q.i]={x:filter(x),y:filter(y)};
+  const k=q.i&&mode==='local'?-1:1;
+  q.el.firstChild.style.transform='translate('+k*x*r.width*.26+'px,'+k*y*r.height*.26+'px)'
+ }
+ 
+ on(root,'pointerdown',e=>{
+  if(at!=='game')return;
+  const el=e.target.closest('[data-control]');sfx.enable();
+  if(el){
+   e.preventDefault();let i=+el.parentNode.dataset.side;
+   let q={i,el,stick:el.dataset.control==='stick'};
+   pointers.set(e.pointerId,q);el.setPointerCapture?.(e.pointerId);
+   if(q.stick)moveStick(e,q);
+   else{
+    el.classList.add('pushed');
+    if(el.dataset.control==='lob')strike(i,true);
+    else if(el.dataset.control==='rush')turbo(i);
+    else startHit(i,e.pointerId);
+   }
+  }else if(e.target===canvas){
+   e.preventDefault();
+   const i=mode==='coop'?(e.clientX>innerWidth*.5?1:0):mode==='local'&&e.clientY<innerHeight*.5?1:0;
+   pointers.set(e.pointerId,{i,el:canvas,origin:[e.clientX,e.clientY],drag:false,lob:e.button===2});
+   canvas.setPointerCapture?.(e.pointerId);
+   if(e.button!==2)startHit(i,e.pointerId);
+  }
+ });
+ on(root,'pointermove',e=>{
+  const q=pointers.get(e.pointerId);
+  if(!q)return;
+  if(q.stick){moveStick(e,q);return}
+  if(!q.origin)return;
+  const dx=e.clientX-q.origin[0],dy=e.clientY-q.origin[1],dist=Math.hypot(dx,dy);
+  if(!q.drag&&dist>7){q.drag=true;charges.cancel(q.i,e.pointerId)}
+  if(q.drag){
+   const scale=Math.max(dist,27);
+   stick[q.i]={x:dx/scale,y:dy/scale};
+  }
+ });
+ function up(e){
+   let q=pointers.get(e.pointerId);if(!q)return;
+   pointers.delete(e.pointerId);
+   if(e.type!=='pointerup')charges.cancel(q.i,e.pointerId);
+   if(q.origin){
+    if(q.drag)stick[q.i]={x:0,y:0};
+    else if(e.type==='pointerup'){
+     if(q.lob)strike(q.i,true,scene.aim(e.clientX));
+     else releaseHit(q.i,e.pointerId,scene.aim(e.clientX),scene.depthAim(e.clientY,game.players.find(p=>p.control===q.i)?.team||0));
+    }
+   }else if(q.stick){stick[q.i]={x:0,y:0};q.el.firstChild.style.transform=''}
+   else{
+    q.el.classList.remove('pushed');
+    if(q.el.dataset.control==='hit'&&e.type==='pointerup')releaseHit(q.i,e.pointerId);
+   }
+ }
+ for(let type of ['pointerup','pointercancel','lostpointercapture'])on(root,type,up);
+ on(window,'blur',resetInput);
+ on(document,'visibilitychange',()=>{resetInput();if(document.hidden&&at==='game'&&!paused)pause()});
+ on(window,'resize',size);on(document,'fullscreenchange',drawTools);on(document,'webkitfullscreenchange',drawTools);
+ const observe=new ResizeObserver(size);observe.observe(canvas);
+ function updateHUD(){
+  let g=game;if(!g)return;
+  const local=mode==='local';
+  const marks=g.score.join('/')+g.server;
+  if(marks!==lastScore){
+   lastScore=marks;$('#a').textContent=g.score[0];$('#b').textContent=g.score[1];
+   for(let i=0;i<2;i++)$('.score .p'+i).classList.toggle('serve',i===g.server)
+  }
+  for(const p of g.players)if(p.control>=0){
+   const armed=p.energy>=SPECIAL_COST,available=canSuper(g,p);
+   if(armed&&!energyReady[p.control]){sfx.play('loaded');navigator.vibrate?.([12,40,12])}energyReady[p.control]=armed;
+   const meter=$('#energy'+p.control);if(meter){meter.style.setProperty('--energy',p.energy+'%');meter.classList.toggle('charged',armed);meter.classList.toggle('available',available);meter.querySelector('em').textContent=Math.floor(p.energy)}
+   if(!buttons)continue;
+   const pad=$('.pad.p'+p.control);
+   if(!pad)continue;
+   pad.classList.toggle('ready',p.ready||p.cue);
+   const hit=pad.querySelector('.hit'),turbo=pad.querySelector('.rush');
+   turbo.style.setProperty('--fill',Math.round(p.energy*3.6)+'deg');turbo.classList.toggle('armed',armed);turbo.classList.toggle('available',available);turbo.classList.toggle('empty',p.energy<RUSH_COST);
+   const label=available?'Super':'Turbo';if(turbo.textContent!==label)turbo.textContent=label;
+   hit.classList.toggle('charging',p.charge>0);
+   hit.classList.toggle('loaded',p.charge===1);
+   if(p.charge>0)hit.style.setProperty('--fill',Math.round(p.charge*360)+'deg');
+  }
+  const rally=$('#rally');if(rally){rally.textContent=g.phase==='play'?g.rally+(g.rally===1?' golpe':' golpes'):cup?'Ronda '+(cupStage+1)+'/3':'';}
+  const shot=$('#shotcall'),dramatic=!!cinema.visual();if(shot){shot.textContent=dramatic?'¡SUPER!':g.phase==='play'&&g.shotTime>0?g.shotText:'';shot.classList.toggle('perfect',g.perfect>0);shot.classList.toggle('cinematic',dramatic)}
+  let n='',style='';
+  if(g.phase==='serve'){
+   const p=g.players[g.serverId],human=p.control>=0;
+   const title=human?(twoPlayers()?'Saca J'+(p.control+1):'Tu saque'):
+    local?'Saca la CPU de J'+(p.team+1):p.team?'Saca el rival':'Saca tu compañero';
+   if(local&&buttons&&g.server===1)style='turn rival';
+   const key=buttons?'Golpe':twoPlayers()?(p.control?'K':'F'):'Espacio';
+   const sub=!human?'':p.charge===1?'¡Potencia máxima!':p.charge>0?'Soltá para sacar':
+    'Mantené '+key+' para cargar';
+   n='<strong>'+title+'</strong>'+(sub?'<p>'+sub+'</p>':'');style='serving '+(style||(g.server?'rival':''));
+  }
+  if(g.phase==='point'){
+   n='<strong>'+(local?'Punto equipo '+(g.point+1):g.point===0?'¡Punto a favor!':'Punto rival')+'</strong><p>'+g.reason+'</p>';style=g.point?'rival':'';
+  }
+  if(g.phase==='play'){
+   const receiver=g.players[g.cover];
+   if(!twoPlayers()&&!guided&&receiver?.control>=0&&g.rally<=2&&g.clock<.8){
+    n=assists[receiver.control]?'Golpeá con el aro blanco o verde':buttons?'Movete con la palanca y tocá Golpe':'Movete con las flechas y usá Espacio';style='tip'
+   }
+   if(g.rally>=3||g.rally===2&&g.receiver===1)guided=true;
+  }
+  if(lastNote!==n){$('#notice').innerHTML=n;$('#notice').className=style;lastNote=n}
+  for(let e of g.events)if(e.n>lastSound){
+   sfx.play((e.type==='end'||e.type==='point')&&g.point===1&&!local?'lose':e.type);lastSound=e.n;
+   if(e.type==='rush')navigator.vibrate?.([25,25,30]);else if(e.type==='sweet'||e.type==='smash'||e.type==='power')navigator.vibrate?.(9)
+  }
+  if(g.phase==='end'&&at==='game')finish();
+ }
+ function loop(now){
+  const dt=clamp((now-last)/1000,0,.065);last=now;
+  let g=game||demo;
+  if(!paused){
+    // Resolve a team's shots on its own device. Keep steering live while
+    // a return or score from the other side is on its way.
+    acc+=cinema.advance(g,dt);
+    const input=game?[axes(0),axes(1)]:null;
+    while(acc>=1/120){
+      const own=room&&game&&((g.phase==='play'&&g.receiver===0)||(g.phase==='serve'&&g.server===0));
+      tick(g,1/120,input);acc-=1/120;
+      if(own&&((g.phase==='play'&&g.receiver===1)||g.phase==='point'||g.phase==='end'))room.send(exchange(g));
+      if(cinema.observe(g)){acc=0;break}
+    }
+    if(room&&game&&now-sentAt>=156&&(g.phase==='play'||g.phase==='serve')){
+     const pair=positions(g),cache=pair.join(',');
+     if(cache!==lastPosition){
+      room.send({kind:'pos',pair,point:g.score[0]+g.score[1]});lastPosition=cache;
+     }
+     sentAt=now;
+    }
+    if(game){charges.update(game,now);updateHUD()}
+  }
+  if(!drawnAt||(!paused&&(game?g.phase!=='end':now-drawnAt>=30))){
+   scene.draw(g,now,cinema.visual());drawnAt=now;
+  }
+  frame=requestAnimationFrame(loop)
+ }
+ const invite=location.hash.match(/^#sala=([A-HJ-NP-Z2-9]{6})$/i);
+ home();
+ if(invite && !localRooms) multi();
+ else if(invite){join(invite[1].toUpperCase());history.replaceState(null,'',location.pathname+location.search)}
+ frame=requestAnimationFrame(loop);
+ return ()=>{cancelAnimationFrame(frame);cleanup.abort();observe.disconnect();room?.close();sfx.destroy();clearTimeout(timer)}
+}

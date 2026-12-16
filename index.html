@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="es-AR">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <meta name="theme-color" content="#080f1a">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="apple-mobile-web-app-title" content="Arena Padel">
+    <title>Arena Padel</title>
+    <meta name="description" content="Pádel arcade de dobles en Arena Padel Dorrego. Jugá la Copa Arena, armá pareja con un amigo o enfrentate a él en la misma pantalla.">
+    <meta property="og:title" content="Arena Padel">
+    <meta property="og:description" content="Pádel arcade de dobles en Chacarita. Jugá desde el celu o la compu.">
+    <meta property="og:type" content="website">
+    <meta property="og:url" content="https://franpiaggio.github.io/arena-padel/">
+    <meta property="og:image" content="https://franpiaggio.github.io/arena-padel/docs/partido.png">
+    <meta property="og:image:width" content="1260">
+    <meta property="og:image:height" content="800">
+    <meta property="og:image:alt" content="Un supergolpe cruza la cancha azul de Arena Padel.">
+    <meta name="twitter:card" content="summary_large_image">
+    <link rel="icon" type="image/svg+xml" href="./assets/favicon.svg">
+    <link rel="preload" href="./assets/fonts/rush.ttf" as="font" type="font/ttf" crossorigin>
+    <link rel="preload" href="./assets/fonts/space.ttf" as="font" type="font/ttf" crossorigin>
+    <link rel="stylesheet" href="./style.css">
+  </head>
+  <body>
+    <main aria-label="Arena Padel">
+      <canvas id="court" aria-label="Cancha cubierta de Arena Padel Dorrego"></canvas>
+      <div id="hud"></div>
+      <div id="screen">
+        <noscript class="shade">Activá JavaScript para jugar a Arena Padel.</noscript>
+      </div>
+      <div id="tools"></div>
+      <div id="status" aria-live="polite"></div>
+    </main>
+    <script type="module">
+      import { mount } from './game/main.js';
+      mount(document.querySelector('main'), { localRooms: false });
+    </script>
+  </body>
+</html>
