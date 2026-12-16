@@ -1,8 +1,21 @@
 import assert from 'node:assert/strict';
 import {aimFromAxes, stickInput, createPositionSender} from '../game/main.js';
-import {formatPicker,help,hud,multiplayer,connectionPicker,linkLabel} from '../game/ui.js';
+import {menu,levelPicker,formatPicker,help,hud,multiplayer,connectionPicker,linkLabel} from '../game/ui.js';
 
 import {onlineMatch} from '../game/engine.js';
+
+assert.match(menu(),/Jugar vs CPU<small>Dobles · Normal/);
+assert.deepEqual([...menu().matchAll(/data-act="([^"]+)"/g)].map(m=>m[1]),
+  ['quick','solo','multi','cupSetup','help']);
+assert.match(menu(),/aria-label="Ajustes de partido" aria-haspopup="dialog"/);
+for(const [level,label] of ['Fácil','Normal','Difícil'].entries()){
+  const pick=levelPicker(level);
+  assert.equal((pick.match(/aria-pressed="true"/g)||[]).length,1);
+  assert.ok(pick.includes(`aria-pressed="true" data-act="lvl${level}">${label}</button>`));
+  for(const singles of [true,false]){
+    assert.ok(menu(singles,level).includes(`<small>${singles?'Singles':'Dobles'} · ${label}</small>`));
+  }
+}
 
 for(const singles of [true,false]){
   const markup=formatPicker(singles,'');

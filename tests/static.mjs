@@ -8,7 +8,7 @@ const root = new URL('../', import.meta.url);
 const html = await readFile(new URL('index.html', root), 'utf8');
 const css = await readFile(new URL('style.css', root), 'utf8');
 const resources = [
-  ...[...(html + menu).matchAll(/(?:href|src)="([^"]+)"/g)].map(match => match[1]),
+  ...[...(html + menu()).matchAll(/(?:href|src)="([^"]+)"/g)].map(match => match[1]),
   ...[...css.matchAll(/url\(([^)]+)\)/g)].map(match => match[1]),
 ];
 assert(resources.length >= 7);

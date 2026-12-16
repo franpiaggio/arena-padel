@@ -4,7 +4,7 @@ import {createCharges} from './charge.js';
 import {createCinematic} from './cinematic.js';
 import {match, tick, press, rush, clamp, onlineMatch, exchange, receive, positions, motion, takeOnlineShot, SPECIAL_COST, RUSH_COST, canSuper} from './engine.js';
 import {openRoom} from './rooms.js';
-import {menu,btn,link,modal,help,hud,util,movement,multiplayer,formatPicker,connectionPicker,connectionNote,linkLabel} from './ui.js';
+import {menu,levelPicker,btn,link,modal,help,hud,util,movement,multiplayer,formatPicker,connectionPicker,connectionNote,linkLabel} from './ui.js';
 
 const blank=()=>[{x:0,y:0},{x:0,y:0}];
 // Use the full width and depth of the target even on a round thumbstick.
@@ -65,6 +65,16 @@ export function mount(root, { localRooms = false } = {}){
  }
  let buttons=touch||innerWidth<710;
  let cup=false,cupStage=0,singles=false;
+ // Keep the quick match independent of room, cup and shared-screen choices.
+ let quickSingles=false,quickLevel=1;
+ try{
+  const saved=JSON.parse(localStorage.getItem('rush.quick'));
+  quickSingles=saved?.singles===true;
+  if([0,1,2].includes(saved?.level))quickLevel=saved.level;
+ }catch{}
+ function saveQuick(){
+  try{localStorage.setItem('rush.quick',JSON.stringify({singles:quickSingles,level:quickLevel}))}catch{}
+ }
  let demo=match('demo'),game=null,mode='solo',difficulty=1,at='home',prev='home',paused=false,guest=false,room=null,code='',rematch=false,remoteWants=false;
  let frame,timer,wake,drawnAt=0,last=performance.now(),acc=0,lastNote='',lastScore='',lastBoard='',lastSound=0;
  let keys=new Set(),pointers=new Map(),stick=blank(),guided=false,energyReady=[false,false];
@@ -112,7 +122,7 @@ export function mount(root, { localRooms = false } = {}){
   guest=paused=rematch=remoteWants=false;code='';linkState=null;game=null;resetInput()
  }
  function home(){
-  leave();cup=false;cupStage=0;mode='solo';show('home',menu)
+  leave();cup=false;cupStage=0;mode='solo';singles=quickSingles;show('home',menu(quickSingles,quickLevel))
  }
  function multi(){
   leave();
@@ -120,17 +130,25 @@ export function mount(root, { localRooms = false } = {}){
   show('multi',modal('Multijugador',btn('local','Misma pantalla','pad','primary')+btn('host','Crear sala','world')+btn('join','Unirme a sala','people'),'home'))
  }
  function setup(kind){
-  const sameScreen=kind==='local',host=kind==='host';
-  const title=sameScreen?'Misma pantalla':host?'Crear sala':'Un jugador';
+  const sameScreen=kind==='local',host=kind==='host',tournament=kind==='cupSetup';
+  const title=sameScreen?'Misma pantalla':host?'Crear sala':tournament?'Copa Arena':'Partido vs CPU';
   const note=singles?(sameScreen?'J1 juega abajo y J2 arriba.':host?'Un rival, sin compañeros.':'Jugás mano a mano contra la CPU.'):
     sameScreen?'Jueguen en pareja o con un compañero de la CPU por lado.':
     host?'Cada uno juega con un compañero de la CPU.':'Jugás con un compañero de la CPU.';
   const bindings=!sameScreen||buttons?'':'<div class="keys"><b>J1</b> <kbd>WASD</kbd> <kbd>F</kbd> <kbd>G</kbd> <kbd>Q</kbd></div><div class="keys"><b>J2</b> <kbd>↑←↓→</kbd> <kbd>K</kbd> <kbd>L</kbd> <kbd>O</kbd></div>';
-  const options='<div class="setup">'+formatPicker(singles,note)+movement(assists,sameScreen?2:1)+bindings+'</div>';
+  const format=formatPicker(singles,note);
+  const move=movement(assists,sameScreen?2:1);
+  if(kind==='solo'||tournament){
+   const options=tournament?'<p class="format-note">Ganá tres partidos seguidos. La dificultad sube en cada ronda.</p>':levelPicker(quickLevel);
+   const go=tournament?btn('cup','Empezar copa','trophy','primary'):btn('quick','Jugar','play','primary');
+   const body='<div class="setup cpu-setup"><div class="format-block">'+format+'</div>'+options+'</div><div class="actions cpu-actions">'+move+go+'</div>';
+   show(kind,modal(title,body,'home'));
+   return;
+  }
+  const options='<div class="setup">'+format+move+bindings+'</div>';
   const actions=host?connectionPicker(direct)+btn('create','Crear sala','world','primary'):
-    sameScreen?(singles?btn('localStart','Jugar 1 vs 1','play','primary'):btn('coopStart','En pareja','people','primary')+btn('localStart','Enfrentados','pad')):
-    btn('lvl0','Fácil · Defensa')+btn('lvl1','Normal · Mixto','','primary')+btn('lvl2','Difícil · Ataque')+btn('cup','Copa Arena','trophy')+'<p class="cup-note">Tres rondas de dificultad creciente</p>';
-  show(kind,modal(title,options+'<div class="actions">'+actions+'</div>',kind==='solo'?'home':'multi'));
+    singles?btn('localStart','Jugar 1 vs 1','play','primary'):btn('coopStart','En pareja','people','primary')+btn('localStart','Enfrentados','pad');
+  show(kind,modal(title,options+'<div class="actions">'+actions+'</div>','multi'));
  }
  function start(next,level=1){
   mode=next;difficulty=level;game=next==='online'?onlineMatch(guest,assists,singles):match(mode,level,assists,false,mode!=='coop'&&singles);sendPosition=createPositionSender();lastSound=acc=0;
@@ -237,18 +255,25 @@ export function mount(root, { localRooms = false } = {}){
   switch(id){
    case 'home':home();break;
    case 'back':prev==='pause'?pause():home();break;
-   case 'solo':case 'local':case 'host':setup(id);break;
+   case 'solo':case 'cupSetup':singles=quickSingles;setup(id);break;
+   case 'local':case 'host':setup(id);break;
    case 'doubles':case 'singles':{
     if(singles===(id==='singles'))break;
     const keyboard=document.activeElement?.matches(':focus-visible');
-    singles=id==='singles';setup(at);
+    singles=id==='singles';
+    if(at==='solo'){quickSingles=singles;saveQuick()}
+    setup(at);
     if(keyboard)$('[data-act="'+id+'"]')?.focus({preventScroll:true});
     break;
    }
    case 'multi':multi();break;
    case 'coopStart':start('coop');break;
    case 'localStart':start('local');break;
-   case 'lvl0':case 'lvl1':case 'lvl2':cup=false;start('solo',+id.slice(-1));break;
+   case 'lvl0':case 'lvl1':case 'lvl2':
+    quickLevel=+id.slice(-1);saveQuick();
+    for(const el of screen.querySelectorAll('.difficulty button'))el.setAttribute('aria-pressed',String(el.dataset.act===id));
+    break;
+   case 'quick':cup=false;singles=quickSingles;start('solo',quickLevel);break;
    case 'cup':cup=true;cupStage=0;start('solo',0);break;
    case 'cupNext':if(cup&&cupStage<2){cupStage++;start('solo',cupStage)}break;
    case 'pause':pause();break;
@@ -313,7 +338,7 @@ export function mount(root, { localRooms = false } = {}){
  on(window,'keydown',e=>{
   if(e.ctrlKey||e.altKey||e.metaKey)return;
   if(e.code==='Escape'&&!e.repeat){
-   if(at==='game')action('pause');else if(at==='pause')action('resume');else if(at==='help')action('back');else if(at!=='home')action('home');return
+   if(at==='game')action('pause');else if(at==='pause')action('resume');else if(at==='help')action('back');else if(['join','host','local','waiting'].includes(at))action('multi');else if(at!=='home')action('home');return
   }
   if(at==='join'&&e.target.id==='code'&&e.code==='Enter'){e.preventDefault();action('enter');return}
   if(at!=='game')return;

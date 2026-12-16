@@ -335,3 +335,57 @@ input::placeholder{color:#98a5b6}input:focus{outline:none;border-color:var(--gol
  }
  main:not(.two) .rallybar:has(#route) ~ #notice.serving {flex-direction:column}
 }
+
+/* Same title artwork and court, with quick play and its settings together. */
+.quick-row{display:grid;grid-template-columns:minmax(0,1fr) clamp(59px,20%,90px);gap:6px;width:100%}
+.quick-row .btn{min-width:0}
+.quick-row .primary span{gap:.5em}
+.quick-row b{font:inherit;line-height:1.1;white-space:nowrap}
+.quick-row small{display:block;font:800 clamp(13px,1.6dvh,18px)/1.1 Space,sans-serif;text-transform:none;letter-spacing:0;margin-top:.22em}
+.quick-row .adjust span{flex-direction:column;gap:0;padding-inline:0}
+.quick-row .adjust small{font-size:clamp(12px,1.45dvh,16px)}
+.quick-row .adjust svg{width:1.2em;height:1.2em}
+.menu-links{display:flex;align-items:center;justify-content:space-evenly;gap:12px;width:100%}
+.menu-links .link{margin:0;white-space:nowrap;gap:.38em}
+.format-block{display:grid;gap:8px}
+.cpu-setup,.cpu-actions{gap:16px}
+.cpu-setup .movement,.cpu-actions .movement{margin:0;gap:6px}
+.panel:has(.cpu-setup) .stack{gap:16px}
+@media(min-aspect-ratio:114/100){
+ .menu nav{container-type:inline-size;min-width:min(204px,40vw)}
+}
+@media(max-aspect-ratio:114/100){
+ .menu nav{width:min(84vw,42dvh);gap:clamp(3px,.65dvh,9px)}
+ .quick-row .primary{font-size:clamp(14px,min(4.6vw,2.05dvh),23px)}
+ .menu .quick-row .btn span{height:clamp(46px,6.85dvh,80px)}
+ .menu-links .link{font-size:clamp(14px,min(4.2vw,2dvh),20px)}
+}
+@media(min-aspect-ratio:114/100) and (max-height:610px){
+ .menu .quick-row .btn span{height:clamp(40px,11.8dvh,64px)}
+ .quick-row{gap:3px;grid-template-columns:minmax(0,1fr) clamp(51px,20%,67px)}
+ .quick-row small{font-size:12px}
+ .quick-row .adjust small{font-size:11px}
+ .menu-links{gap:6px}
+ .menu-links .link{font-size:clamp(12px,1.8vw,15px)}
+}
+@container (max-width:265px){
+ .menu .btn{font-size:clamp(13px,6.25cqw,16px)}
+ .menu-links{gap:5px}
+ .menu-links .link{font-size:clamp(12px,6cqw,15px)}
+}
+@container (max-width:200px){
+ .quick-row .primary svg,.menu-links svg{display:none}
+}
+@media(max-width:365px),(max-height:640px) and (max-aspect-ratio:114/100){
+ .menu nav{width:87vw;max-width:320px}
+ .quick-row small{font-size:12px}
+ .menu-links{gap:6px}
+ .menu-links .link{font-size:14px}
+ .panel .difficulty button{font-size:14px}
+}
+@media(max-height:520px) and (min-width:540px){
+ .panel:has(.cpu-setup) .stack{align-items:stretch}
+ .cpu-setup,.cpu-actions{gap:10px;align-content:space-between}
+ .cpu-actions .movement{margin:0}
+ .cpu-actions .choice button{min-height:36px}
+}

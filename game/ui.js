@@ -1,4 +1,5 @@
 const icons={
+ sliders:'M2 4h4V2h5v2h11v3H11v2H6V7H2zM2 11h12V9h5v2h3v3h-3v2h-5v-2H2zM2 18h5v-2h5v2h10v3H12v2H7v-2H2z',
  person:'M8 2h8v2h2v7h-2v2H8v-2H6V4h2zM6 15h12v2h3v2h1v4H2v-4h1v-2h3z',
  people:'M5 3h6v2h2v6h-2v2H5v-2H3V5h2zM3 15h10v2h2v2h1v4H0v-4h1v-2h2zM15 4h4v2h2v5h-2v2h-4v-2h1V6h-1zM16 15h5v2h2v2h1v4h-6v-5h-2z',
  sound:'M1 9h4V7h2V5h2V3h3v18H9v-2H7v-2H5v-2H1zM14 7h2v2h2v6h-2v2h-2v-3h2v-4h-2zM17 3h2v2h2v2h2v10h-2v2h-2v2h-2v-3h2v-2h2V8h-2V6h-2z',
@@ -21,7 +22,21 @@ export const key=(k)=>'<kbd>'+k+'</kbd>';
 export const btn=(id,title,symbol='',kind='')=>'<button data-act="'+id+'" class="btn '+kind+'"><span>'+(symbol?icon(symbol):'')+title+'</span></button>';
 export const util=(id,label,symbol)=>'<button class="util" data-act="'+id+'" title="'+label+'" aria-label="'+label+'">'+icon(symbol)+'</button>';
 export const link=(id,label,symbol='')=>'<button class="link" data-act="'+id+'">'+(symbol?icon(symbol):'')+label+'</button>';
-export const menu='<section class="menu"><h1><img alt="Arena Padel Dorrego" src="./assets/logo.svg" width="323" height="270" draggable="false"></h1><nav>'+btn('solo','Un jugador','person','primary')+btn('multi','Multijugador','people')+link('help','Cómo jugar','help')+'</nav></section>';
+const levels=['Fácil','Normal','Difícil'];
+export function menu(singles=false,level=1){
+ const summary=(singles?'Singles':'Dobles')+' · '+levels[level];
+ const play='<button data-act="quick" class="btn primary"><span>'+icon('play')+'<b>Jugar vs CPU<small>'+summary+'</small></b></span></button>';
+ const settings='<button data-act="solo" class="btn adjust" aria-label="Ajustes de partido" aria-haspopup="dialog"><span>'+icon('sliders')+'<small>Ajustes</small></span></button>';
+ return '<section class="menu"><h1><img alt="Arena Padel Dorrego" src="./assets/logo.svg" width="323" height="270" draggable="false"></h1>'+
+  '<nav aria-label="Jugar"><div class="quick-row">'+play+settings+'</div>'+
+  btn('multi','Multijugador','people')+
+  '<div class="menu-links">'+link('cupSetup','Copa Arena','trophy')+link('help','Cómo jugar','help')+'</div></nav></section>';
+}
+export function levelPicker(level){
+ return '<div class="movement difficulty"><h3>Dificultad</h3><div class="choice" role="group" aria-label="Dificultad">'+
+  levels.map((label,i)=>'<button type="button" aria-pressed="'+(level===i)+'" data-act="lvl'+i+'">'+label+'</button>').join('')+
+  '</div></div>';
+}
 export function modal(title,body,back='back',sub=''){
  return '<section class="shade"><div class="panel" role="dialog" aria-modal="true" aria-label="'+title+'">'+(back?util(back,'Volver','close'):'')+'<h2>'+title+'</h2>'+sub+'<div class="stack">'+body+'</div></div></section>'
 }
