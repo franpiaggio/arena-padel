@@ -1,26 +1,93 @@
 # Cómo se calibró Arena Padel
 
-En dificultad Normal, la CPU devolvió un **38 %** de los globos con ambos jugadores en la red y un **90 %** con ambos al fondo. Cada medición reúne 600 envíos controlados. Las cifras describen simulaciones del motor, no partidas de personas.
+## Singles y dobles · v9
 
-## Repetir las pruebas
+En **Normal**, el perfil intermedio ganó el 53 % de los puntos en singles y el 52 % en dobles. Casi la mitad de los partidos se definieron por la diferencia mínima de dos puntos. La cancha individual mide 7,2 × 20 en el motor y la de dobles 10 × 20. La anchura elegida permite cubrir los laterales en solitario y mantiene el valor de abrir ángulos.
 
-El motor usa un paso fijo de 1/120 s. Los perfiles reaccionan con demora, se mueven en la cancha y a veces leen mal la trayectoria. Las pruebas usan semillas fijas definidas en [balance.mjs](tests/balance.mjs), [reachability.mjs](tests/reachability.mjs) y [network.mjs](tests/network.mjs). Todos los comandos se ejecutan desde la raíz del proyecto.
+### Dificultad
 
-```sh
-node tests/balance.mjs game/engine.js 300 manual
-node tests/balance.mjs game/engine.js 200 assist
-node tests/balance.mjs game/engine.js 160 manual power
-node tests/balance.mjs game/engine.js 160 manual lob
-node tests/balance.mjs game/engine.js 160 manual short
-node tests/reachability.mjs game/engine.js 600
-node tests/network.mjs 160
+Porcentaje de victorias del jugador simulado con movimiento manual y golpes variados. Cada celda reúne 300 partidos a siete puntos con dos de ventaja.
+
+| Formato | Perfil | Fácil | Normal | Difícil |
+| --- | --- | ---: | ---: | ---: |
+| Singles | Nuevo | **58 %** | 6 % | 0 % |
+| Singles | Intermedio | 99 % | **59 %** | 6 % |
+| Singles | Experto | 100 % | 100 % | **47 %** |
+| Dobles | Nuevo | **76 %** | 12 % | 10 % |
+| Dobles | Intermedio | 99 % | **57 %** | 28 % |
+| Dobles | Experto | 100 % | 95 % | **51 %** |
+
+En Normal, los intercambios del perfil intermedio duraron en promedio 5,43 golpes en singles y 7,11 en dobles. El 47 % y el 48 % de los partidos terminaron por dos puntos, respectivamente. Con movimiento asistido, ese mismo perfil ganó el 59 % de los partidos en ambos formatos.
+
+**El salto a Difícil es pronunciado en singles.** Un intermedio ganó apenas el 6 % y un experto el 47 %. El perfil experto detecta más pelotas, reacciona antes y elige mejor los espacios. Para empezar, conviene elegir Fácil. Los resultados describen a estos perfiles simulados y todavía falta medir cómo juegan personas en pantallas táctiles.
+
+### Cuándo conviene tirar un globo
+
+Cada valor mide cuántas veces la CPU en Normal devolvió el envío en 600 intentos desde posiciones prefijadas. En dobles, los dos defensores ocupan la zona indicada.
+
+| Golpe | Singles | Dobles |
+| --- | ---: | ---: |
+| Globo con la defensa en la red | 8 % | 51 % |
+| Globo con la defensa al fondo | 83 % | 91 % |
+| Drive suave a la esquina | 73 % | 83 % |
+| Drive fuerte a la esquina | 60 % | 63 % |
+| Drive fuerte al centro | 58 % | 70 % |
+| Remate desde la red | 70 % | 66 % |
+| Súper a la esquina | 17 % | 32 % |
+
+En singles, un rival que sube deja el fondo muy expuesto. Repetir el globo en cualquier situación pierde eficacia porque la CPU ajusta su posición. También se corrigió un caso en el que la CPU seguía esperando una volea después de que la pelota la había sobrepasado.
+
+### Estrategias del perfil intermedio en Normal
+
+| Estrategia | Victorias en singles | Victorias en dobles |
+| --- | ---: | ---: |
+| Variar según la jugada | 59 % | 57 % |
+| Priorizar la carga | 72 % | 67 % |
+| Sin apuntar a los costados | 42 % | 52 % |
+| Buscar profundidad | 49 % | 49 % |
+| Buscar el corto | 31 % | 43 % |
+| Repetir globos | 29 % | 39 % |
+
+Cada variante especial usa 180 partidos por celda. Priorizar la carga sigue siendo la estrategia más fuerte de las evaluadas. Al cargar se pierde movilidad. Las estrategias también cambian el uso de energía y la selección de golpes, por lo que las diferencias no se pueden atribuir solamente al apuntado.
+
+### Reproducir la tanda
+
+Se completaron **19.960 partidos** con semillas fijas. Se reutilizan semillas para comparar variantes. El reloj de la física avanza a 120 pasos por segundo.
+
+- **18.360 contra la CPU** sumaron 187.892 puntos y 1.102.757 golpes. Se probaron ambos formatos, tres dificultades, movimiento manual y asistido, cinco estrategias especializadas y una prueba adicional de anticipación al saque.
+- **1.000 de singles en la misma pantalla** enfrentaron dos perfiles equivalentes. Quien sacó primero ganó 514. En 432 partidos la diferencia final fue de dos puntos.
+- **600 de red**, 300 por formato con latencia simulada, terminaron con los marcadores de los dos clientes sincronizados.
+- Por separado se probaron **37.800 envíos** de alcance y devolución. Estas jugadas aisladas quedan fuera del total de partidos.
+
+Ejecutá estos comandos desde la raíz del proyecto con Node.js y Bash.
+
+```bash
+for mode in singles doubles; do
+  node tests/balance.mjs game/engine.js 300 manual mix "$mode"
+  node tests/balance.mjs game/engine.js 300 assist mix "$mode"
+  node tests/balance.mjs game/engine.js 120 manual mix "$mode" serveAware
+  for policy in neutral lob short deep power; do
+    node tests/balance.mjs game/engine.js 180 manual "$policy" "$mode"
+  done
+  node tests/reachability.mjs game/engine.js 600 "$mode"
+done
+node tests/singles.mjs 1000
+node tests/network.mjs 300
+node tests/placement.mjs
 ```
 
-Este repositorio incluye el motor de la versión 8. Los datos de la versión 7 se conservan como referencia histórica.
+## Referencias de diseño
 
-## Partidos y alcance
+- [Federación Internacional de Pádel, reglas](https://www.padelfip.com/wp-content/uploads/2025/12/FIP_Rules-of-Padel.pdf): saque diagonal, pique obligatorio al recibirlo, devolución, pared y límites de la pista. Se mantiene el tanteador arcade, no una simulación íntegra de competición.
+- [Game Dynamics in Professional Padel](https://pmc.ncbi.nlm.nih.gov/articles/PMC11359520/): clasificación de golpear en volea, bandeja, remate, paredes, bajada y globo.
+- [Premier Padel Italy Major, programa oficial](https://www.bnlitalymajorpremierpadel.com/media/File_pdf/20240617_BIMPP24_Official_Programme.pdf#page=59): utilidad táctica del rebote bajo de la bandeja y la aproximación a la red con la chiquita.
+- [Nintendo, consejos para Mario Tennis Aces](https://play.nintendo.com/news-tips/tips-tricks/mario-tennis-aces-tips-tricks/): inspiración de diseño para cargas con coste de movilidad, recompensa por precisión y recursos limitados para ataques o defensa. La implementación, nombres, reglas, gráficos y audio de Arena Padel son propios.
 
-Se jugaron 2.700 partidos manuales por versión, 1.800 asistidos adicionales en la versión 8 y 1.440 con estrategias especializadas. Las nueve combinaciones manuales usan 300 partidos cada una; las asistidas, 200. Todos finalizan. En v8 esto comprende 5.940 partidos offline (391.203 golpes y 62.999 puntos), más 160 partidos online simulados con latencia y cámara lenta; ambos clientes concilian todos los marcadores.
+## Historial de dobles · v7 y v8
+
+Estos datos corresponden al [motor anterior](https://github.com/franpiaggio/arena-padel/tree/46c65171d9ac691cfd7a239b10300b5d8410e243).
+
+Se jugaron 2.700 partidos manuales por versión, 1.800 asistidos adicionales en la versión 8 y 1.440 con estrategias especializadas. Las nueve combinaciones manuales usan 300 partidos cada una y las asistidas, 200. Todos finalizan. En v8 esto comprende 5.940 partidos offline (391.203 golpes y 62.999 puntos), más 160 partidos online simulados con latencia y cámara lenta. Ambos clientes coinciden en todos los marcadores.
 
 | Perfil manual | Fácil v7 → v8 | Normal v7 → v8 | Difícil v7 → v8 |
 |---|---:|---:|---:|
@@ -28,7 +95,7 @@ Se jugaron 2.700 partidos manuales por versión, 1.800 asistidos adicionales en 
 | Intermedio | 98% → 98% | 69% → 71% | 40% → 29% |
 | Experto | 100% → 100% | 97% → 96% | 70% → 64% |
 
-La prueba de alcance incluye 600 envíos legales por formación y golpe en cada uno de los tres niveles (19.800 por versión; 39.600 totales). Se distingue el contacto físicamente posible de una devolución exitosa, que incluye errores del rival.
+La prueba de alcance incluye 600 envíos legales por formación y golpe en cada uno de los tres niveles (19.800 por versión. 39.600 totales). Se distingue el contacto físicamente posible de una devolución exitosa, que incluye errores del rival.
 
 | CPU Normal | Devuelve v7 | Devuelve v8 | Alcance físico v8 |
 |---|---:|---:|---:|
@@ -40,13 +107,6 @@ La prueba de alcance incluye 600 envíos legales por formación y golpe en cada 
 | Remate desde red | 59% | 60% | 96% |
 | Alta cargada desde fondo | 36% | 89% | 100% |
 
-En Normal, la política intermedia de carga prioritaria gana 81%, la variada 71%, la de globos 47% y la de cortos 43%. La carga agresiva sigue siendo favorable pero no asegura ganar; tiene coste de movimiento. La CPU cubre más atrás si se repiten globos. En Difícil la política de carga gana 36%. Los perfiles no representan tiempos de reacción medidos en humanos; queda pendiente confirmar el tacto con jugadores reales.
+En Normal, la política intermedia de carga prioritaria gana 81%, la variada 71%, la de globos 47% y la de cortos 43%. La carga agresiva sigue siendo favorable pero no asegura ganar y reduce la movilidad. La CPU cubre más atrás si se repiten globos. En Difícil la política de carga gana 36%. Los perfiles no representan tiempos de reacción medidos en humanos. Queda pendiente confirmar el tacto con jugadores reales.
 
 La energía máxima de 100 activa el aviso visual y sonoro. Un golpe especial confirmado, incluso remoto, aplica una pausa de impacto de 72 ms, velocidad de simulación reducida al 24% y recuperación progresiva durante medio segundo, sin alterar el paso fijo del motor.
-
-## Referencias de diseño
-
-- [Federación Internacional de Pádel, reglas](https://www.padelfip.com/wp-content/uploads/2025/12/FIP_Rules-of-Padel.pdf): saque diagonal, pique obligatorio al recibirlo, devolución, pared y límites de la pista. Se mantiene el tanteador arcade, no una simulación íntegra de competición.
-- [Game Dynamics in Professional Padel](https://pmc.ncbi.nlm.nih.gov/articles/PMC11359520/): clasificación de golpear en volea, bandeja, remate, paredes, bajada y globo.
-- [Premier Padel Italy Major, programa oficial](https://www.bnlitalymajorpremierpadel.com/media/File_pdf/20240617_BIMPP24_Official_Programme.pdf#page=59): utilidad táctica del rebote bajo de la bandeja y la aproximación a la red con la chiquita.
-- [Nintendo, consejos para Mario Tennis Aces](https://play.nintendo.com/news-tips/tips-tricks/mario-tennis-aces-tips-tricks/): inspiración de diseño para cargas con coste de movilidad, recompensa por precisión y recursos limitados para ataques o defensa. La implementación, nombres, reglas, gráficos y audio de Arena Padel son propios.

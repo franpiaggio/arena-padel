@@ -18,7 +18,7 @@ for (const path of resources) {
 }
 
 assert.match(multiplayer(), /data-act="local"/);
-assert.match(multiplayer(), /href="https:\/\/padel-rush-arcade\.fpiaggio\.chatgpt\.site\/"/);
+assert.match(multiplayer(), /href="https:\/\/padel-rush-arcade\.fpiaggio\.chatgpt\.site\/#multijugador"/);
 assert.match(multiplayer('#sala=abc234'), /#sala=ABC234"/);
 assert.doesNotMatch(multiplayer('#sala=BAD!!!'), /#sala=/);
 console.log('Project-relative assets, module imports and online room links OK.');

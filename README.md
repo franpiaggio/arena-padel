@@ -1,7 +1,7 @@
 <h1 align="center">Arena Padel</h1>
 
 <p align="center">
-  Pádel de dobles en pixel art, en una cancha cubierta de Chacarita.
+  Pádel arcade en pixel art. Singles y dobles en una cancha cubierta de Chacarita.
 </p>
 
 <p align="center">
@@ -16,13 +16,13 @@
   <img src="docs/partido.png" width="100%" alt="Un supergolpe cruza la red en Arena Padel Dorrego con el partido 5 a 4.">
 </a>
 
-## Un partido en siete puntos
+## Jugá a siete puntos
 
-El saque rota entre los cuatro. Gana la primera pareja que llega a siete con dos de ventaja. Si van 6 a 6, el partido sigue.
+Elegí **Singles · 1 vs 1** para cubrir vos solo una cancha más angosta o **Dobles · 2 vs 2** para jugar en pareja. El saque rota entre los jugadores y se hace en diagonal. Para ganar necesitás llegar a siete con dos de ventaja.
 
-- **Un jugador** — Tu compañero cubre la otra mitad de la cancha. Elegí un rival o jugá las tres rondas de la Copa Arena.
-- **Misma pantalla** — Jueguen juntos contra la CPU o enfréntense con un compañero automático por lado.
-- **Dos dispositivos** — Abrí [Salas online](https://padel-rush-arcade.fpiaggio.chatgpt.site/), elegí **Multijugador → Crear sala** y compartí el enlace con tu rival. La invitación dura cinco minutos.
+- **Un jugador** — Elegí el formato y la dificultad o jugá las tres rondas de la Copa Arena.
+- **Multijugador → Misma pantalla** — En singles, J1 juega abajo y J2 arriba. En dobles pueden jugar juntos contra la CPU o enfrentarse con un compañero automático por lado.
+- **Dos dispositivos** — Abrí [Salas online](https://padel-rush-arcade.fpiaggio.chatgpt.site/#multijugador), elegí **Crear sala** y seleccioná el formato. Compartí el enlace o el código. La invitación dura cinco minutos.
 
 ## Tres botones
 
@@ -35,7 +35,9 @@ El saque rota entre los cuatro. Gana la primera pareja que llega a siete con dos
 
 En el celular usá la palanca y los tres botones. También podés tocar la cancha para apuntar y pegar. Activá **Asistido** para que tu jugador vaya a buscar la pelota cuando soltás la palanca.
 
-**Si los dos rivales suben a la red**, tirales un globo. Si se quedan atrás, apuntá hacia la red y soltá rápido una pelota baja para jugar una chiquita. Con una pelota alta cerca de la red, mantené **Golpe** y soltá para rematar. Mientras cargás te movés más lento.
+**Apuntá al soltar Golpe.** Mientras cargás, la marca en la cancha rival te muestra dónde puede picar la pelota. Izquierda y derecha eligen el lado. Hacia la red jugás profundo y hacia tu pared de fondo jugás corto. Combiná ambas direcciones para buscar una esquina. Si soltás en neutro, el juego elige por vos.
+
+Si el rival sube a la red, probá un globo. Si se queda atrás, un toque rápido hacia tu fondo con pelota baja hace una chiquita. Cerca de la red, cargá una pelota alta para rematar. Mientras cargás te movés más lento.
 
 **Turbo** te permite gastar 28 de energía para llegar a una pelota difícil. Si guardás 100, el botón empieza a brillar. Tocá **Super** con la pelota a tu alcance para soltar el golpe especial.
 
@@ -59,10 +61,11 @@ El [motor](game/engine.js) avanza 120 veces por segundo. La [escena](game/scene.
 
 | Comando | Qué comprueba |
 | --- | --- |
-| `npm test` | Controles, carga, golpes, desplazamiento, dobles, cámara lenta y archivos estáticos |
-| `npm run test:network` | 160 partidos entre clientes simulados con latencia |
+| `npm test` | Controles, carga, golpes, desplazamiento, singles, dobles, cámara lenta y archivos estáticos |
+| `npm run test:network` | 160 partidos por formato entre clientes simulados con latencia |
 | `npm run test:rooms` | Creación, conexión, envío y cierre de una sala con SQLite |
-| `npm run test:balance` | Tres perfiles de juego contra tres dificultades |
+| `npm run test:balance` | Tres perfiles de juego contra tres dificultades en dobles |
+| `npm run test:singles` | La misma prueba de dificultad en singles |
 | `npm run test:reach` | Alcance y devolución según el golpe y la posición rival |
 
 Los [resultados de balance](BALANCE.md) incluyen las semillas y los comandos para repetir las tandas con los mismos parámetros.

@@ -4,9 +4,26 @@ import {createCharges} from './charge.js';
 import {createCinematic} from './cinematic.js';
 import {match, tick, press, rush, clamp, onlineMatch, exchange, receive, positions, SPECIAL_COST, RUSH_COST, canSuper} from './engine.js';
 import {openRoom} from './rooms.js';
-import {menu,btn,link,modal,help,hud,util,movement,multiplayer} from './ui.js';
+import {menu,btn,link,modal,help,hud,util,movement,multiplayer,formatPicker} from './ui.js';
 
 const blank=()=>[{x:0,y:0},{x:0,y:0}];
+// Use the full width and depth of the target even on a round thumbstick.
+// Movement stays radial. A diagonal release can still reach either corner.
+export function aimFromAxes({x,y},team=0){
+ const far=Math.max(Math.abs(x),Math.abs(y));
+ if(far<.12)return {aim:0,depth:0};
+ const gain=Math.min(1,Math.hypot(x,y))/far;
+ return {aim:x*gain||0,depth:(team?y:-y)*gain||0};
+}
+export function stickInput(x,y){
+ const radius=Math.hypot(x,y);
+ if(radius<=.14)return {x:0,y:0};
+ const mag=clamp((radius-.14)/.8,0,1);
+ if(Math.abs(x)/radius<.17)return {x:0,y:Math.sign(y)*mag};
+ if(Math.abs(y)/radius<.17)return {x:Math.sign(x)*mag,y:0};
+ return {x:x/radius*mag,y:y/radius*mag};
+}
+
 export function mount(root, { localRooms = false } = {}){
  const $=q=>root.querySelector(q);
  const screen=$('#screen'),tools=$('#tools'),board=$('#hud'),canvas=$('#court'),status=$('#status');
@@ -19,7 +36,7 @@ export function mount(root, { localRooms = false } = {}){
  const twoPlayers=()=>mode==='local'||mode==='coop';
  let lastPosition='',sentAt=0;
  let buttons=touch||innerWidth<710;
- let cup=false,cupStage=0;
+ let cup=false,cupStage=0,singles=false;
  let demo=match('demo'),game=null,mode='solo',difficulty=1,at='home',prev='home',paused=false,guest=false,room=null,code='',rematch=false,remoteWants=false;
  let frame,timer,drawnAt=0,last=performance.now(),acc=0,lastNote='',lastScore='',lastBoard='',lastSound=0;
  let keys=new Set(),pointers=new Map(),stick=blank(),guided=false,energyReady=[false,false];
@@ -39,11 +56,11 @@ export function mount(root, { localRooms = false } = {}){
   buttons=touch||innerWidth<710;
   root.classList.toggle('two',at==='game'&&buttons&&mode==='local');
   root.classList.toggle('coop',at==='game'&&mode==='coop');
-  scene.resize(!game,mode==='local',buttons);drawnAt=0;
-  const k=game?[mode,buttons].join('-'):'';
+  scene.resize(!game,mode==='local',buttons,!!game?.singles);drawnAt=0;
+  const k=game?[mode,buttons,game.singles].join('-'):'';
   if(lastBoard!==k){
    drawTools();lastBoard=k;
-   board.innerHTML=k?hud(mode,buttons):'';
+   board.innerHTML=k?hud(mode,buttons,game.singles):'';
    lastScore=lastNote='';
    resetInput();
   }
@@ -54,6 +71,7 @@ export function mount(root, { localRooms = false } = {}){
  }
  function resetInput(){
    charges.clear();keys.clear();pointers.clear();stick=blank();
+   if(game)for(const p of game.players)p.aimPreview=null;
    board.querySelectorAll('.hit').forEach(el=>{el.style.removeProperty('--fill');el.classList.remove('charging','loaded')});
    board.querySelectorAll('.stick i').forEach(el=>el.style.transform='');
    board.querySelectorAll('.pushed').forEach(el=>el.classList.remove('pushed'));
@@ -68,19 +86,29 @@ export function mount(root, { localRooms = false } = {}){
  function multi(){
   leave();
   if (!localRooms) return show('multi', multiplayer(location.hash));
-  show('multi',modal('Multijugador',movement(assists)+btn('local','Misma pantalla','pad','primary')+btn('create','Crear sala','world')+btn('join','Unirme a sala','people'),'home'))
+  show('multi',modal('Multijugador',btn('local','Misma pantalla','pad','primary')+btn('host','Crear sala','world')+btn('join','Unirme a sala','people'),'home'))
  }
- function solo(){
-  show('solo',modal('Dobles',movement(assists)+btn('lvl0','Fácil · Defensa')+btn('lvl1','Normal · Mixto','','primary')+btn('lvl2','Difícil · Ataque')+btn('cup','Copa Arena','trophy'),'home','<p>Jugás con un compañero de la CPU. La Copa Arena son tres partidos de dificultad creciente.</p>'))
+ function setup(kind){
+  const sameScreen=kind==='local',host=kind==='host';
+  const title=sameScreen?'Misma pantalla':host?'Crear sala':'Un jugador';
+  const note=singles?(sameScreen?'J1 juega abajo y J2 arriba.':host?'Un rival, sin compañeros.':'Jugás mano a mano contra la CPU.'):
+    sameScreen?'Jueguen en pareja o con un compañero de la CPU por lado.':
+    host?'Cada uno juega con un compañero de la CPU.':'Jugás con un compañero de la CPU.';
+  const bindings=!sameScreen||buttons?'':'<div class="keys"><b>J1</b> <kbd>WASD</kbd> <kbd>F</kbd> <kbd>G</kbd> <kbd>Q</kbd></div><div class="keys"><b>J2</b> <kbd>↑←↓→</kbd> <kbd>K</kbd> <kbd>L</kbd> <kbd>O</kbd></div>';
+  const options='<div class="setup">'+formatPicker(singles,note)+movement(assists,sameScreen?2:1)+bindings+'</div>';
+  const actions=host?btn('create','Crear sala','world','primary'):
+    sameScreen?(singles?btn('localStart','Jugar 1 vs 1','play','primary'):btn('coopStart','En pareja','people','primary')+btn('localStart','Enfrentados','pad')):
+    btn('lvl0','Fácil · Defensa')+btn('lvl1','Normal · Mixto','','primary')+btn('lvl2','Difícil · Ataque')+btn('cup','Copa Arena','trophy')+'<p class="cup-note">Tres rondas de dificultad creciente</p>';
+  show(kind,modal(title,options+'<div class="actions">'+actions+'</div>',kind==='solo'?'home':'multi'));
  }
  function start(next,level=1){
-  mode=next;difficulty=level;game=next==='online'?onlineMatch(guest,assists):match(mode,level,assists);lastPosition='';sentAt=0;lastSound=acc=0;
+  mode=next;difficulty=level;game=next==='online'?onlineMatch(guest,assists,singles):match(mode,level,assists,false,mode!=='coop'&&singles);lastPosition='';sentAt=0;lastSound=acc=0;
   paused=rematch=remoteWants=false;lastNote=lastScore='';guided=false;energyReady=[false,false];cinema.observe(game);resetInput();last=performance.now();
   show('game','');
  }
  function instructions(){
   prev=at;
-  show('help',modal('Cómo jugar',help(twoPlayers(),buttons,mode==='coop')+btn('back','Entendido','','primary')))
+  show('help',modal('Cómo jugar',help(twoPlayers(),buttons,mode==='coop',game?.singles??null)+btn('back','Entendido','','primary')))
  }
  function pause(fromPeer=false){
   if(!game||game.phase==='end')return;
@@ -95,11 +123,11 @@ export function mount(root, { localRooms = false } = {}){
   show('game','')
  }
  function finish(){
-  let win=game.score[0]>game.score[1],title=mode==='local'?'Ganó el equipo '+(win?'1':'2'):win?'¡Ganaron!':'Ganó '+(room?'el rival':'la CPU');
+  let win=game.score[0]>game.score[1],title=mode==='local'?(game.singles?'Ganó J':'Ganó el equipo ')+(win?'1':'2'):win?(game.singles?'¡Ganaste!':'¡Ganaron!'):'Ganó '+(room?'el rival':'la CPU');
   if(cup&&win)title=cupStage===2?'¡Campeón de Arena!':'¡Ronda superada!';
   const advance=cup&&win&&cupStage<2?btn('cupNext','Siguiente ronda','play','primary'):'';
   const stat=game.stats;
-  show('end',modal(title,advance+(rematch?'<p>Esperando a tu rival…</p>':advance?'':btn('restart',remoteWants?'Aceptar revancha':cup?'Reintentar ronda':'Revancha','play','primary'))+link('home','Volver al menú'),'', '<div class="big">'+game.score[0]+' <b>'+game.score[1]+'</b></div><p>Mejor peloteo · '+game.best+' golpes · '+stat.perfects[0]+' perfectos</p>'+(cup?'<p>Copa Arena · Ronda '+(cupStage+1)+' de 3</p>':'')))
+  show('end',modal(title,advance+(rematch?'<p>Esperando a tu rival…</p>':advance?'':btn('restart',remoteWants?'Aceptar revancha':cup?'Reintentar ronda':'Revancha','play','primary'))+link('home','Volver al menú'),'', '<div class="big">'+game.score[0]+' <b>'+game.score[1]+'</b></div><p>Mejor peloteo · '+game.best+' golpes · '+(mode==='local'?'J1 '+stat.perfects[0]+' / J2 '+stat.perfects[1]:stat.perfects[0])+' perfectos</p>'+(cup?'<p>Copa Arena · Ronda '+(cupStage+1)+' de 3</p>':'')))
  }
  function requestRematch(){
    if(!room){start(mode,difficulty);return}
@@ -107,7 +135,7 @@ export function mount(root, { localRooms = false } = {}){
    if(remoteWants)start('online');
  }
  function join(prefill=''){
-  show('join',modal('Unirme a sala','<input id="code" name="code" maxlength="6" inputmode="text" autocapitalize="characters" spellcheck="false" autocomplete="off" placeholder="CÓDIGO" aria-label="Código de sala">'+btn('enter','Conectar','world','primary'),'multi','<p>Ingresá el código de seis caracteres.</p>'));
+  show('join',modal('Unirme a sala',movement(assists)+'<input id="code" name="code" maxlength="6" inputmode="text" autocapitalize="characters" spellcheck="false" autocomplete="off" placeholder="CÓDIGO" aria-label="Código de sala">'+btn('enter','Conectar','world','primary'),'multi','<p>Ingresá el código de seis caracteres.</p>'));
   $('#code').value=prefill;
   if(!touch)$('#code').focus();
  }
@@ -116,11 +144,12 @@ export function mount(root, { localRooms = false } = {}){
   leave();guest=!!id;
   show('waiting',modal(guest?'Conectando':'Creando sala','<p>Un momento…</p>'+link('multi','Cancelar'),'multi'));
   room=openRoom(id,{
+   singles,
    onCode(c){
     code=c;
-    show('waiting',modal('Sala privada','<div class="roomcode">'+c+'</div><p>Esperando a tu rival… Cada uno juega con un compañero de la CPU.</p>'+btn('copy','Copiar enlace','link','primary')+link('multi','Cancelar'),'multi','<p>Compartí el enlace o el código. La sala vence en 5 minutos.</p>'))
+    show('waiting',modal(singles?'Singles · 1 vs 1':'Dobles · 2 vs 2','<div class="roomcode">'+c+'</div><p>Esperando a tu rival…</p>'+btn('copy','Copiar enlace','link','primary')+link('multi','Cancelar'),'multi','<p>Compartí el enlace o el código. La sala vence en 5 minutos.</p>'))
    },
-   onOpen(){start('online')},
+   onOpen(roomSingles){singles=!!roomSingles;start('online')},
    onMessage(msg){
     if(!game||!msg||typeof msg!=='object')return;
     if(msg.kind==='pos'){receive(game,msg);return}
@@ -158,9 +187,15 @@ export function mount(root, { localRooms = false } = {}){
   switch(id){
    case 'home':home();break;
    case 'back':prev==='pause'?pause():home();break;
-   case 'solo':solo();break;
+   case 'solo':case 'local':case 'host':setup(id);break;
+   case 'doubles':case 'singles':{
+    if(singles===(id==='singles'))break;
+    const keyboard=document.activeElement?.matches(':focus-visible');
+    singles=id==='singles';setup(at);
+    if(keyboard)$('[data-act="'+id+'"]')?.focus({preventScroll:true});
+    break;
+   }
    case 'multi':multi();break;
-   case 'local':localChoice();break;
    case 'coopStart':start('coop');break;
    case 'localStart':start('local');break;
    case 'lvl0':case 'lvl1':case 'lvl2':cup=false;start('solo',+id.slice(-1));break;
@@ -181,11 +216,6 @@ export function mount(root, { localRooms = false } = {}){
    }
   }
  }
- function localChoice(){
-  const text=buttons?'En pareja juegan juntos desde abajo. Enfrentados, cada uno tiene un compañero de la CPU.':'Jueguen juntos contra la CPU o enfréntense con un compañero de la CPU por lado.';
-  const keys=buttons?'':'<div class="keys"><b style="color:var(--gold)">J1</b> <kbd>WASD</kbd> <kbd>F</kbd> <kbd>G</kbd> <kbd>Q</kbd></div><div class="keys"><b style="color:var(--coral)">J2</b> <kbd>↑←↓→</kbd> <kbd>K</kbd> <kbd>L</kbd> <kbd>O</kbd></div>';
-  show('local',modal('Misma pantalla',movement(assists,2)+keys+btn('coopStart','En pareja','people','primary')+btn('localStart','Enfrentados','pad'),'multi','<p>'+text+'</p>'))
- }
  function axes(i){
   if(i===1&&room)return {x:0,y:0};
   const isKey=k=>keys.has(k)?1:0;
@@ -195,18 +225,31 @@ export function mount(root, { localRooms = false } = {}){
    y:range(stick[i].y+(i?0:isKey('KeyS')-isKey('KeyW'))+(arrows?isKey('ArrowDown')-isKey('ArrowUp'):0))}
  }
  function startHit(i,source){charges.start(game,i,source,performance.now())}
- function releaseHit(i,source,aim,depth){
-  const power=charges.release(game,i,source,performance.now());
-  if(power!==null)strike(i,false,aim,power,depth);
+ function direction(p,pointer){
+  if(pointer?.origin){
+   const [x,y]=pointer.current;
+   return {aim:scene.aim(x,y),depth:scene.depthAim(y,p.team)};
+  }
+  return aimFromAxes(axes(p.control),p.team);
  }
- function turbo(i){if(at!=='game'||paused||!game)return;const a=axes(i);charges.cancel(i);if(!rush(game,i,a.x,a.y))sfx.play('miss')}
- function strike(i,lob,aim=axes(i).x,power=0,depth){
+ function releaseHit(i,source,pointer){
+  const power=charges.release(game,i,source,performance.now());
+  if(power!==null)strike(i,false,power,pointer);
+ }
+ function turbo(i){
+  if(at!=='game'||paused||!game)return;
+  const a=axes(i);charges.cancel(i);
+  if(!rush(game,i,a.x,a.y))sfx.play('miss')
+ }
+ function strike(i,lob,power=0,pointer){
   if(at!=='game'||!game||paused)return;
   const serving=game.phase==='serve'&&game.players[game.serverId].control===i;
   if(lob)charges.cancel(i);
   const p=game.players.find(p=>p.control===i);
-  const forward=depth??(p?.team?axes(i).y:-axes(i).y);
-  press(game,i,lob,aim,power,forward);
+  if(!p)return;
+  const {aim,depth}=direction(p,pointer);
+  p.aimPreview=null;
+  press(game,i,lob,aim,power,depth);
   if(room&&serving&&game.phase==='play')room.send(exchange(game));
  }
  on(root,'click',e=>{
@@ -241,8 +284,7 @@ export function mount(root, { localRooms = false } = {}){
  function moveStick(e,q){
   const r=q.el.getBoundingClientRect(),dx=e.clientX-r.left-r.width/2,dy=e.clientY-r.top-r.height/2;
   const d=Math.max(r.width*.3,Math.hypot(dx,dy)),x=dx/d,y=dy/d;
-  const filter=v=>Math.abs(v)<.23?0:clamp(v*1.23,-1,1);
-  stick[q.i]={x:filter(x),y:filter(y)};
+  stick[q.i]=stickInput(x,y);
   const k=q.i&&mode==='local'?-1:1;
   q.el.firstChild.style.transform='translate('+k*x*r.width*.26+'px,'+k*y*r.height*.26+'px)'
  }
@@ -263,8 +305,12 @@ export function mount(root, { localRooms = false } = {}){
    }
   }else if(e.target===canvas){
    e.preventDefault();
-   const i=mode==='coop'?(e.clientX>innerWidth*.5?1:0):mode==='local'&&e.clientY<innerHeight*.5?1:0;
-   pointers.set(e.pointerId,{i,el:canvas,origin:[e.clientX,e.clientY],drag:false,lob:e.button===2});
+   // In a shared match, a tap aims for the *receiving* player's shot.
+   // A drag moves the player whose half the gesture started on.
+   const dragger=mode==='coop'?Number(e.clientX>innerWidth*.5):mode==='local'?scene.teamAt(e.clientY):0;
+   const i=mode==='local'?(game.phase==='serve'?game.server:game.receiver):dragger;
+   const origin=[e.clientX,e.clientY];
+   pointers.set(e.pointerId,{i,dragger,el:canvas,origin,current:origin,drag:false,lob:e.button===2});
    canvas.setPointerCapture?.(e.pointerId);
    if(e.button!==2)startHit(i,e.pointerId);
   }
@@ -275,10 +321,11 @@ export function mount(root, { localRooms = false } = {}){
   if(q.stick){moveStick(e,q);return}
   if(!q.origin)return;
   const dx=e.clientX-q.origin[0],dy=e.clientY-q.origin[1],dist=Math.hypot(dx,dy);
-  if(!q.drag&&dist>7){q.drag=true;charges.cancel(q.i,e.pointerId)}
+  q.current=[e.clientX,e.clientY];
+  if(!q.drag&&dist>7){q.drag=true;charges.cancel(q.i,e.pointerId);q.i=q.dragger}
   if(q.drag){
    const scale=Math.max(dist,27);
-   stick[q.i]={x:dx/scale,y:dy/scale};
+   stick[q.i]=stickInput(dx/scale,dy/scale);
   }
  });
  function up(e){
@@ -288,8 +335,9 @@ export function mount(root, { localRooms = false } = {}){
    if(q.origin){
     if(q.drag)stick[q.i]={x:0,y:0};
     else if(e.type==='pointerup'){
-     if(q.lob)strike(q.i,true,scene.aim(e.clientX));
-     else releaseHit(q.i,e.pointerId,scene.aim(e.clientX),scene.depthAim(e.clientY,game.players.find(p=>p.control===q.i)?.team||0));
+     q.current=[e.clientX,e.clientY];
+     if(q.lob)strike(q.i,true,0,q);
+     else releaseHit(q.i,e.pointerId,q);
     }
    }else if(q.stick){stick[q.i]={x:0,y:0};q.el.firstChild.style.transform=''}
    else{
@@ -311,6 +359,14 @@ export function mount(root, { localRooms = false } = {}){
    for(let i=0;i<2;i++)$('.score .p'+i).classList.toggle('serve',i===g.server)
   }
   for(const p of g.players)if(p.control>=0){
+   p.aimPreview=null;
+   if(p.charge>0){
+    let pointer;
+    for(const input of pointers.values()){
+     if(input.i===p.control&&input.origin&&!input.drag&&!input.lob){pointer=input;break}
+    }
+    p.aimPreview=direction(p,pointer);
+   }
    const armed=p.energy>=SPECIAL_COST,available=canSuper(g,p);
    if(armed&&!energyReady[p.control]){sfx.play('loaded');navigator.vibrate?.([12,40,12])}energyReady[p.control]=armed;
    const meter=$('#energy'+p.control);if(meter){meter.style.setProperty('--energy',p.energy+'%');meter.classList.toggle('charged',armed);meter.classList.toggle('available',available);meter.querySelector('em').textContent=Math.floor(p.energy)}
@@ -339,7 +395,7 @@ export function mount(root, { localRooms = false } = {}){
    n='<strong>'+title+'</strong>'+(sub?'<p>'+sub+'</p>':'');style='serving '+(style||(g.server?'rival':''));
   }
   if(g.phase==='point'){
-   n='<strong>'+(local?'Punto equipo '+(g.point+1):g.point===0?'¡Punto a favor!':'Punto rival')+'</strong><p>'+g.reason+'</p>';style=g.point?'rival':'';
+   n='<strong>'+(local?(g.singles?'Punto J':'Punto equipo ')+(g.point+1):g.point===0?'¡Punto a favor!':'Punto rival')+'</strong><p>'+g.reason+'</p>';style=g.point?'rival':'';
   }
   if(g.phase==='play'){
    const receiver=g.players[g.cover];
@@ -385,7 +441,8 @@ export function mount(root, { localRooms = false } = {}){
  }
  const invite=location.hash.match(/^#sala=([A-HJ-NP-Z2-9]{6})$/i);
  home();
- if(invite && !localRooms) multi();
+ if(location.hash==='#multijugador'){multi();history.replaceState(null,'',location.pathname+location.search)}
+ else if(invite && !localRooms) multi();
  else if(invite){join(invite[1].toUpperCase());history.replaceState(null,'',location.pathname+location.search)}
  frame=requestAnimationFrame(loop);
  return ()=>{cancelAnimationFrame(frame);cleanup.abort();observe.disconnect();room?.close();sfx.destroy();clearTimeout(timer)}

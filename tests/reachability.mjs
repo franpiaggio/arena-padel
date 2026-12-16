@@ -4,6 +4,7 @@ import {pathToFileURL} from 'node:url';
 const engine=process.argv[2]?await import(pathToFileURL(process.argv[2])):await import('../game/engine.js');
 const {match,press,tick,rush,SPECIAL_COST}=engine;
 const n=Number(process.argv[3]||300);
+const singles=process.argv[4]==='singles';
 const scenarios=[
  {name:'globo contra red',kind:'lob',depth:[2.15,2.45],y:5.9,aim:.94},
  {name:'globo contra fondo',kind:'lob',depth:[7.35,7.65],y:5.9,aim:.94},
@@ -20,20 +21,21 @@ const scenarios=[
 let seed=42;function random(){return(seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296}Math.random=random;
 let total=0,errors=0;
 for(let level=0;level<3;level++)for (const a of scenarios){
+ if(singles&&a.name.includes("pareja"))continue;
  let returned=0,legal=0,avg=0,pressure=0,physical=0;
  for(let i=0;i<n;i++){
   seed=11321+i*233+level*519;
-  const g=match('solo',level);const p=g.players[0];
+  const g=match('solo',level,[false,false],false,singles);const p=g.players[0];
   Object.assign(p,{x:1.7+(random()-.5)*.5,y:a.y+(random()-.5)*.4,energy:100});g.energy[0]=100;
-  g.players[1].x=2.3+(random()-.5)*1.4;g.players[1].y=-a.depth[0]+(random()-.5)*.9;
-  g.players[3].x=-2.3+(random()-.5)*1.4;g.players[3].y=-a.depth[1]+(random()-.5)*.9;
+  g.players[1].x=(singles?0:2.3)+(random()-.5)*1.4;g.players[1].y=-a.depth[0]+(random()-.5)*.9;
+  if(!singles){g.players[3].x=-2.3+(random()-.5)*1.4;g.players[3].y=-a.depth[1]+(random()-.5)*.9;}
   // Attack the right-hand lane, swapping the formation on alternate trials.
-  if(i%2){g.players[1].x=-g.players[1].x;g.players[3].x=-g.players[3].x;}
+  if(i%2){g.players[1].x=-g.players[1].x;if(!singles)g.players[3].x=-g.players[3].x;}
   const aim=a.aim*(i%2?-1:1),z=a.kind==='smash'?2.21:1.08;
   Object.assign(g,{phase:'play',receiver:0,last:1,cover:0,rally:1,clock:.2});
   Object.assign(g.ball,{x:p.x+.22,y:p.y-.26,z,vx:0,vy:0,vz:0,bounces:a.kind==='smash'?0:1,serve:false,glass:false,power:0,style:'drive'});
   if(a.kind==='rush')rush(g,0,aim,0);
-  else if(a.kind==='short')press(g,0,engine.canSuper?false:'tactic',aim,0,1);
+  else if(a.kind==='short')press(g,0,engine.canSuper?false:'tactic',aim,0,engine.previewAim?-1:1);
   else press(g,0,a.kind==='lob',aim,a.power||0);
   tick(g,1/120);
   if(g.rally!==2)throw Error('shot not launched '+a.name);

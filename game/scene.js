@@ -1,7 +1,7 @@
 import {warehouse} from './arena.js';
 import {athlete} from './athletes.js';
 import {trackSteps,projectSteps} from './footwork.js';
-import {clamp} from './engine.js';
+import {clamp,previewAim,SINGLES_HALF} from './engine.js';
 
 const {round:R,min,max,sin,cos,abs,PI}=Math;
 const ink='#080f1d';
@@ -25,27 +25,32 @@ function art(c){
  }
  return {box,line,poly,ellipse,grad,ring}
 }
-function layout(W,H,menu,local,buttons){
+function layout(W,H,menu,local,buttons,singles){
  const tall=W/H<1.14, phone=W/H<.72;
  const cx=R(W*(menu&&!tall?.686:.5));
  const wideCtrl=!tall&&buttons&&W/H<1.5;
  const near=R(H*(menu?tall?.729:.895:buttons?tall?.765:wideCtrl?.82:.91:local?.892:.888));
  const far=R(H*(menu?tall?.396:.413:local&&tall&&buttons?.325:tall?.248:.293));
- const aw=min(W*(menu&&!tall?.543:phone?.901:tall?.86:wideCtrl?.72:.832),H*(menu?tall?.71:1.04:1.015));
+ const halfWidth=singles?SINGLES_HALF:5;
+ const framing=min(W*(menu&&!tall?.543:phone?.901:tall?.86:wideCtrl?.72:.832),H*(menu?tall?.71:1.04:1.015));
+ // A slightly closer camera keeps singles legible on a narrow phone.
+ const aw=framing*(singles?(phone?.94:tall?.88:.80):1);
  const bw=aw*(phone?.684:tall?.63:menu?.55:.56), depth=near-far;
- const scale=min(aw*(phone?.183:.167),depth*(menu?.355:.28),H*.185);
+ const scale=min(framing*(phone?.183:.167)*(singles&&phone?1.13:1),depth*(menu?.355:.28),H*.185);
  function project(x,y,z=0){
    const t=(y+10)/20;
    const f=t*bw/(aw*(1-t)+bw*t);
    const w=bw+(aw-bw)*f;
    const h=scale*w/aw;
-   return [cx+x*w*.1,far+depth*f-z*h*.423,h]
+   return [cx+x*w/(2*halfWidth),far+depth*f-z*h*.423,h]
  }
- return {W,H,cx,tall,phone,near,far,aw,bw,depth,scale,project,menu,local,buttons}
+ return {W,H,cx,tall,phone,near,far,aw,bw,depth,scale,project,menu,local,buttons,singles,halfWidth}
 }
 
 function background(c,l){
- const {W,H,cx,tall,near,far,aw,bw,depth,scale,project:P,menu}=l;
+ const {W,H,cx,tall,near,far,aw,bw,depth,scale,menu,halfWidth,singles}=l;
+ // The static court art is painted in tenths of the actual court width.
+ const P=(x,y)=>l.project(x*halfWidth/5,y);
  const tools=art(c),{box,line,poly,grad}=tools;
  let seed=24421;const rnd=()=> (seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296;
  warehouse(c,l,tools,rnd);
@@ -55,7 +60,7 @@ function background(c,l){
   c.save();c.translate(0,j);surface(j===3?'#3b495e':ink,5.07);c.restore();
  }
  surface('#0a1428',5.09);surface('#7892ad',5.04);
- surface(grad(far,near,'#2057b6','#286adc','#1559c9','#1446af'));
+ surface(singles?grad(far,near,'#086480','#108998','#087886','#055771'):grad(far,near,'#2057b6','#286adc','#1559c9','#1446af'));
  c.save();
  c.beginPath();for(let pt of [P(-5,-10),P(5,-10),P(5,10),P(-5,10)])c.lineTo(pt[0],pt[1]);c.closePath();c.clip();
  // Turf grain, subtle lanes and reflections from the glass.
@@ -85,7 +90,7 @@ function background(c,l){
  }
  mark(-5,-7,5,-7,1);mark(-5,7,5,7,2);
  mark(0,-7.35,0,7.35,aw>285?2:1);
- mark(-5,0,5,0,1,'#143990');
+ mark(-5,0,5,0,1,singles?'#065062':'#143990');
  c.restore();
  // Five panoramic glass panes with a welded steel mesh above them.
  const backH=R(min(scale*bw/aw*1.15,H*.10));
@@ -142,7 +147,7 @@ function background(c,l){
  if((menu||l.buttons)&&tall)box(0,near+6,W,H-near,grad(near+6,H,'#050d1844','#0a101ad1','#060910'));
 }
 function drawNet(c,l){
- let [x,y,h]=l.project(-5,0),X=l.cx*2-x,T=R(y-h*.39),Y=R(y);
+ let [x,y,h]=l.project(-l.halfWidth,0),X=l.cx*2-x,T=R(y-h*.39),Y=R(y);
  const {box,line}=art(c);
  box(x,T,X-x,Y-T,'#0d16365c');
  for(let v=T;v<Y;v+=3)box(x,v,X-x,1,'#070d1ebd');
@@ -157,16 +162,17 @@ export function createScene(canvas) {
  const steps=trackSteps();
  const ctx=canvas.getContext('2d',{alpha:false}),cache=document.createElement('canvas');
  let l,signature='',tail=[],elapsed=0,previous=null,camera={zoom:1,dx:0,dy:0};
- function resize(menu,local,buttons){
+ function resize(menu,local,buttons,singles=false){
   const w=canvas.clientWidth,h=canvas.clientHeight;
   if(!w||!h)return;
   let height=R(clamp(h/w*630,360,560));
   if(w/h<1.14)height=R(clamp(h/w*248,395,600));
   const width=R(height*w/h);
-  const key=[width,height,menu,local,buttons].join('/');
+  const key=[width,height,menu,local,buttons,singles].join('/');
   if(key===signature)return;
   signature=key;canvas.width=cache.width=width;canvas.height=cache.height=height;
-  l=layout(width,height,menu,local,buttons);
+  l=layout(width,height,menu,local,buttons,singles);
+  camera={zoom:1,dx:0,dy:0};
   ctx.imageSmoothingEnabled=false;
   background(cache.getContext('2d',{alpha:false}),l);
   tail=[];
@@ -188,11 +194,40 @@ export function createScene(canvas) {
   const b=g.ball,t=g.t;
   if(!menu&&g.phase==='serve'&&g.players[g.serverId].control>=0){
    const d=g.server?-1:1,s=g.serviceLane;
-   poly(g.server?'#ff726629':'#ffe56134',P(0,7*d),P(5*s,7*d),P(5*s,10*d),P(0,10*d));
+   poly(g.server?'#ff726629':'#ffe56134',P(0,7*d),P(l.halfWidth*s,7*d),P(l.halfWidth*s,10*d),P(0,10*d));
   }
   if(g.phase==='play'&&g.land&&!b.bounces&&!menu){
    const {x,y}=g.land,[X,Y,h]=P(x,y),rad=h*(.12+.035*sin(12*t));
    ring(X,Y,rad,rad*.45,'#edffb3');box(X-1,Y,3,1,'#efffae')
+  }
+  // The landing ring tracks the incoming ball. A bracketed diamond marks
+  // the return target, in the color of the player holding the shot.
+  function drawAim(p){
+   if(!p.aimPreview||p.control<0||p.swing||g.frozen)return;
+   const serving=g.phase==='serve'&&g.serverId===p.id;
+   const receiving=g.phase==='play'&&p.team===g.receiver&&(!b.serve||p.id===g.returner);
+   if(!serving&&!receiving)return;
+   const goal=previewAim(g,p,p.aimPreview.aim,p.aimPreview.depth);
+   if(!goal)return;
+   const [x,y,h]=P(goal.x,goal.y),r=R(clamp(h*.24,7,15)),v=R(r*.48);
+   const color=p.control===1?(p.team?'#ff8f78':'#66f7ff'):'#ffd128';
+   // If a defender stands over the target, keep the four ticks legible
+   // but leave their sprite visible through the middle.
+   const covered=g.players.some(q=>{
+    if(q.team===p.team)return false;
+    const [u,w,size]=P(q.x,q.y);
+    return abs(u-x)<size*.32&&y>w-size&&y<w+v;
+   });
+   if(!covered)ellipse(x,y,r,v,'#06183652');
+   for(const sign of [-1,1]){
+    for(const border of [true,false]){
+     const col=border?ink:color,w=border?3:1;
+     line(x+sign*(r-3),y-v+1,x+sign*r,y,col,w);
+     line(x+sign*r,y,x+sign*(r-3),y+v-1,col,w);
+     line(x-2,y+sign*v,x+2,y+sign*v,col,w);
+    }
+   }
+   if(!covered)poly('#fffce6',[x-2,y],[x,y-2],[x+2,y],[x,y+2]);
   }
   if(g.frozen)tail=[];
   if(g.phase==='play'&&!g.frozen&&t-(tail.at(-1)?.t??-10)>.012)tail.push({...b,t});
@@ -271,6 +306,7 @@ export function createScene(canvas) {
     if(!menu&&p.control>=0)marker(x,y,h,p,color);
   }
   function drawTeam(i){
+   if(g.singles){player(i);return}
    const j=i+2,order=g.players[i].y<=g.players[j].y;
    player(order?i:j);player(order?j:i)
   }
@@ -278,6 +314,7 @@ export function createScene(canvas) {
   if(b.y<0&&by>P(0,0,.96)[1])drawBall();
   drawNet(ctx,l);
   drawTeam(0);
+  if(!menu)for(const p of g.players)drawAim(p);
   if(!(b.y<0&&by>P(0,0,.96)[1]))drawBall();
   for(let e of g.events){
     const age=t-e.t;if(age<0||age>.26)continue;
@@ -305,14 +342,23 @@ export function createScene(canvas) {
    ctx.restore();
   }
  }
- return {resize,draw,depthAim(clientY,team=0){
-  if(!l)return 0;const rect=canvas.getBoundingClientRect(),y=((clientY-rect.top)/rect.height*l.H-camera.dy)/camera.zoom;
-  const net=l.project(0,0)[1],short=l.project(0,team?4.6:-4.6)[1];
-  return y>=Math.min(net,short)&&y<=Math.max(net,short)?1:0;
- },aim(clientX){
+ // Invert the same perspective and cinematic camera used to draw the court.
+ function ground(clientY,rect=canvas.getBoundingClientRect()){
+  const y=Number.isFinite(clientY)?((clientY-rect.top)/rect.height*l.H-camera.dy)/camera.zoom:l.project(0,0)[1];
+  const f=clamp((y-l.far)/l.depth,0,1),width=l.bw+(l.aw-l.bw)*f;
+  return {width,y:20*f*l.aw/width-10};
+ }
+ return {resize,draw,teamAt(clientY){
+  return l&&ground(clientY).y<0?1:0;
+ },depthAim(clientY,team=0){
   if(!l)return 0;
-  const rect=canvas.getBoundingClientRect();
-  const x=(((clientX-rect.left)/rect.width*l.W-camera.dx)/camera.zoom-l.cx)/l.aw*2.5;
-  return clamp(x,-1,1)
+  const distance=ground(clientY).y*(team?1:-1);
+  if(distance<=0)return 0;
+  return clamp((distance-6.25)/3,-1,1);
+ },aim(clientX,clientY){
+  if(!l)return 0;
+  const rect=canvas.getBoundingClientRect(),{width}=ground(clientY,rect);
+  const x=((clientX-rect.left)/rect.width*l.W-camera.dx)/camera.zoom;
+  return clamp((x-l.cx)/(.45*width),-1,1)
  }}
 }

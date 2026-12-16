@@ -195,14 +195,14 @@ main.coop .score{padding-inline:10px;gap:6px}
  .movement{gap:5px}
 }
 @media(max-height:485px) and (min-width:500px){
- .panel:has(.movement){width:min(92vw,650px);padding:18px 22px}
- .panel:has(.movement) .stack{display:grid;grid-template-columns:1fr 1fr;align-items:center;gap:7px 14px}
- .panel:has(.movement) .movement{grid-column:1;grid-row:1/span 4;align-self:start}
- .panel:has(.movement) .stack>*:not(.movement){grid-column:2}
- .panel:has(.movement) .btn{font-size:15px}
- .panel:has(.movement) .btn span{height:38px}
- .panel:has(.movement) .choice button{font-size:14px}
- .panel:has(.movement) .keys{font-size:14px;margin:0}
+ .panel:has(>.stack>.movement){width:min(92vw,650px);padding:18px 22px}
+ .panel:has(>.stack>.movement) .stack{display:grid;grid-template-columns:1fr 1fr;align-items:center;gap:7px 14px}
+ .panel:has(>.stack>.movement) .movement{grid-column:1;grid-row:1/span 4;align-self:start}
+ .panel:has(>.stack>.movement) .stack>*:not(.movement){grid-column:2}
+ .panel:has(>.stack>.movement) .btn{font-size:15px}
+ .panel:has(>.stack>.movement) .btn span{height:38px}
+ .panel:has(>.stack>.movement) .choice button{font-size:14px}
+ .panel:has(>.stack>.movement) .keys{font-size:14px;margin:0}
 }
 main.coop .pad:before{pointer-events:none}
 @media (min-aspect-ratio:114/100){
@@ -218,7 +218,7 @@ main.coop .pad:before{pointer-events:none}
 .rallybar{position:absolute;top:calc(var(--top) + 53px);left:50%;transform:translateX(-50%);display:flex;gap:8px;align-items:center;justify-content:center;max-width:76vw;color:#e5f1ff;font-size:12px;white-space:nowrap;padding:4px 8px;background:#111c2bed;clip-path:var(--shape);--cut:4px}
 .energy{display:flex;gap:5px;align-items:center;--energy:40%;color:var(--color)}
 .energy .meter{height:9px;width:clamp(48px,9vw,100px);background:#354459;border:1px solid #8999a9;position:relative}
-.energy .meter:after{position:absolute;content:'';left:76%;width:2px;inset-block:0;background:#edf4ff99}
+.energy .meter:after{position:absolute;content:'';left:28%;width:2px;inset-block:0;background:#edf4ff99}
 .energy i{display:block;width:var(--energy);height:100%;background:linear-gradient(90deg,#68c5f5,var(--color))}
 .energy em{font-style:normal;min-width:23px;text-align:right;font-variant-numeric:tabular-nums}
 .energy.charged i{background:#fff1a1;box-shadow:0 0 6px #ffe55c}
@@ -267,3 +267,36 @@ main.coop .pad .rush{width:var(--mini);font-size:clamp(10px,1.65vh,13px)}
 input{display:block;user-select:text;-webkit-user-select:text;background:#0a111d;color:var(--gold);border:2px solid #46566c;padding:.64em;text-align:center;text-transform:uppercase;font:400 24px var(--pixel);width:100%;letter-spacing:.15em}
 input::placeholder{color:#98a5b6}input:focus{outline:none;border-color:var(--gold)}
 .roomcode{font:400 32px var(--pixel);letter-spacing:3px;color:var(--gold);user-select:text;-webkit-user-select:text}
+
+/* Match format is the first choice in all match setup screens. */
+.setup,.actions{display:grid;gap:9px;min-width:0}
+.format{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px;background:#070d16;clip-path:var(--shape);--cut:6px;padding:4px}
+.format button{display:flex;align-items:center;justify-content:center;gap:clamp(6px,2vw,11px);padding:8px 4px 10px;min-height:55px;color:#c0cede;text-align:left;background:#1e2b3d;box-shadow:inset 0 2px #36485c,inset 0 -4px #142133;font-size:18px;line-height:1.15}
+.format button[aria-pressed=true]{color:var(--ink);background:#ffc313;box-shadow:inset 0 3px #ffe59b,inset 0 -4px #bd7707}
+.format button:focus-visible{outline-offset:-3px}
+.format svg{width:23px;height:23px}
+.format small{display:block;font:700 13px/1.1 Space,sans-serif;opacity:.84}
+.format-note,.cup-note{font-size:15px;line-height:1.3;color:#c6d0dc}
+.cup-note{margin-top:-5px;font-size:14px}
+.setup .movement{margin:4px 0 6px}
+.setup .keys{justify-content:center;margin:0}
+.setup .keys b{color:var(--gold)}
+.setup .keys+.keys b{color:var(--coral)}
+@media(max-height:720px){
+ .setup,.actions{gap:6px}
+ .format button{padding-block:6px 8px;min-height:47px;font-size:16px}
+ .format-note,.cup-note{font-size:14px}
+}
+@media(max-height:520px) and (min-width:540px){
+ .panel:has(.setup){width:min(94vw,660px);padding:18px 20px}
+ .panel:has(.setup) .stack{display:grid;grid-template-columns:1fr 1fr;align-items:center;gap:16px}
+ .panel:has(.setup) h2{font-size:18px;margin-bottom:10px}
+ .setup .choice button{min-height:34px;font-size:14px}
+ .setup .format button{gap:6px}
+ .setup .format svg{width:19px}
+ .setup .movement{margin:0}
+ .actions .btn{font-size:15px}
+ .actions .btn span{height:37px}
+ .actions .cup-note{font-size:13px}
+ .setup .keys{display:none}
+}

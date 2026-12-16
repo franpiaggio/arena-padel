@@ -2,6 +2,7 @@ const errors = {
   invalid: "Revisá el código de seis caracteres.",
   gone: "La sala ya no está disponible. Pedí un código nuevo.",
   unavailable: "No se pudo contactar al servidor. Volvé a intentar.",
+  version: "Esta versión del servidor todavía no admite singles. Actualizá e intentá de nuevo.",
   left: "Tu rival se desconectó.",
   expired: "El código venció. Creá otra sala.",
   ended: "La partida llegó al límite de 30 minutos."
@@ -27,7 +28,7 @@ async function request(op, data) {
   }
 }
 
-export function openRoom(code, { onCode, onOpen, onMessage, onEnd } = {}) {
+export function openRoom(code, { singles = false, onCode, onOpen, onMessage, onEnd } = {}) {
   const host = !code
   let ticket, nextPoll, nextPush, lastPing = 0
   let closed = false, opened = false, sending = false
@@ -65,7 +66,7 @@ export function openRoom(code, { onCode, onOpen, onMessage, onEnd } = {}) {
     if (opened || closed) return
     opened = true
     openedAt = Date.now()
-    onOpen?.()
+    onOpen?.(ticket.singles === true)
   }
 
   // Keep one request in flight per direction. The sequence number survives retries.
@@ -138,12 +139,15 @@ export function openRoom(code, { onCode, onOpen, onMessage, onEnd } = {}) {
     }
     globalThis.addEventListener?.("pagehide", leave)
     try {
-      ticket = await request(host ? "create" : "join", host ? {} : { code })
+      ticket = host
+        ? await request("create", { singles })
+        : await request("join", { code, supportsSingles: true })
     } catch (err) {
       if (!permanent(err)) stop(errors.unavailable)
       return
     }
     if (closed) return drop()
+    if (host && singles && !ticket.singles) return stop(errors.version)
     lastPing = Date.now()
     if (host) onCode?.(ticket.code)
     else open()

@@ -23,6 +23,8 @@ export async function handleRoom(request, db) {
   const now = Date.now()
   try {
     if (op === "create") {
+      if (data.singles !== undefined && typeof data.singles !== "boolean") return invalid()
+      const singles = data.singles === true
       await db.prepare("DELETE FROM relay_rooms WHERE code IN (SELECT code FROM relay_rooms WHERE expires <= ? LIMIT 4)").bind(now).run()
       for (let attempt = 0; attempt < 3; attempt++) {
         const id = Array.from(crypto.getRandomValues(new Uint8Array(6)), x => alphabet[x & 31]).join("")
@@ -30,7 +32,15 @@ export async function handleRoom(request, db) {
         const r = await db.prepare(
           "INSERT OR IGNORE INTO relay_rooms (code,host_key,host_seen,expires) VALUES (?,?,?,?)"
         ).bind(id, token, now, now + 300000).run()
-        if (r.meta.changes) return reply({code:id, key:token, side:0})
+        if (!r.meta.changes) continue
+        // Sequence 0 is server-only metadata. Clients start sending at 1,
+        // poll strictly above 0, and rooms created before singles default to doubles.
+        if (singles) {
+          await db.prepare(
+            "INSERT INTO relay_packets(code,sender,seq,payload) VALUES (?,0,0,?)"
+          ).bind(id, JSON.stringify({singles:true})).run()
+        }
+        return reply({code:id, key:token, side:0, singles})
       }
       return unavailable()
     }
@@ -38,11 +48,15 @@ export async function handleRoom(request, db) {
     if (typeof code !== "string" || !/^[A-HJ-NP-Z2-9]{6}$/.test(code)) return invalid()
     if (op === "join") {
       const token = crypto.randomUUID()
-      const r = await db.prepare(
-        "UPDATE relay_rooms SET guest_key=?, guest_seen=?, expires=? WHERE code=? AND expires>? AND closed=0 AND guest_key IS NULL AND host_seen>?"
-      ).bind(token, now, now + 1800000, code, now, now - 25000).run()
-      if (!r.meta.changes) return gone()
-      return reply({code, key:token, side:1})
+      // A cached doubles-only client must not take a singles room's guest slot.
+      const {results} = await db.prepare(
+        `UPDATE relay_rooms SET guest_key=?, guest_seen=?, expires=?
+         WHERE code=? AND expires>? AND closed=0 AND guest_key IS NULL AND host_seen>?
+           AND (?=1 OR NOT EXISTS (SELECT 1 FROM relay_packets WHERE code=? AND sender=0 AND seq=0))
+         RETURNING EXISTS (SELECT 1 FROM relay_packets WHERE code=? AND sender=0 AND seq=0) AS singles`
+      ).bind(token, now, now + 1800000, code, now, now - 25000, data.supportsSingles === true ? 1 : 0, code, code).all()
+      if (!results.length) return gone()
+      return reply({code, key:token, side:1, singles:!!results[0].singles})
     }
 
     if ((side !== 0 && side !== 1) || typeof key !== "string" || key.length !== 36) return invalid()
