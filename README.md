@@ -23,16 +23,16 @@ Elegí **Singles · 1 vs 1** para cubrir vos solo una cancha más angosta o **Do
 - **Jugar vs CPU** — Arrancá con un toque. Por defecto jugás dobles en nivel Difícil. En **Ajustes** podés cambiar el formato, la dificultad y el movimiento. El navegador recuerda tu selección.
 - **Copa Arena** — Ganá tres partidos seguidos en singles o dobles. La dificultad sube en cada ronda.
 - **Multijugador → Misma pantalla** — En singles, J1 juega abajo y J2 arriba. En dobles pueden jugar juntos contra la CPU o enfrentarse con un compañero automático por lado.
-- **Dos dispositivos** — Abrí [Salas online](https://padel-rush-arcade.fpiaggio.chatgpt.site/#multijugador), elegí **Crear sala** y seleccioná el formato. Compartí el enlace o el código. La invitación dura cinco minutos.
+- **Dos dispositivos** — Abrí [Salas online](https://padel-rush-arcade.fpiaggio.chatgpt.site/#multijugador), elegí **Crear sala** y seleccioná el formato. Tocá **Compartir sala** para enviar el enlace o **Copiar enlace** para pegarlo en un chat. Tu rival entra con el código ya cargado. La invitación dura cinco minutos.
 
 ## Cómo bajar la demora online
 
-En **Crear sala** y **Unirme a sala**, ambos jugadores pueden elegir la conexión. La preferencia queda guardada en cada dispositivo.
+El juego intenta conectarse por **Directa** de forma predeterminada. Podés cambiarla en **Ajustes de conexión** al crear una sala o unirte. Cada navegador recuerda tu elección.
 
 - **Directa** intenta unir a los dos navegadores por WebRTC. Conviene para jugar con amigos. Tu rival puede conocer tu dirección IP. No se pide acceso a la cámara ni al micrófono.
 - **Servidor** mantiene la IP oculta para el rival. Si cualquiera de los dos elige esta opción, el juego evita iniciar la conexión directa. También se usa automáticamente cuando la red bloquea WebRTC o se corta la comunicación entre jugadores.
 
-Junto a la energía se ve la ruta activa. En Directa, los milisegundos miden la ida y vuelta hasta tu rival. En Servidor, miden la ida y vuelta de tu dispositivo al servidor. La entrega del golpe en la otra pantalla también depende de la red del rival.
+Junto a la energía se ve la latencia. En **Pausa** podés consultar la conexión activa. En Directa, los milisegundos miden la ida y vuelta hasta tu rival. En Servidor, miden la ida y vuelta de tu dispositivo al servidor. La entrega del golpe en la otra pantalla también depende de la red del rival.
 
 En Directa, el motor procesa los contactos a 120 pasos por segundo aunque la pantalla dibuje a 60. El juego usa el tiempo medido para estimar dónde está el rival durante una carrera y sincronizar la pelota antes de la red. La [comparativa de latencia](BALANCE.md) detalla los límites y las pruebas.
 

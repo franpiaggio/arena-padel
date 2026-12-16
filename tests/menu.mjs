@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
-import {aimFromAxes, stickInput, createPositionSender} from '../game/main.js';
-import {menu,levelPicker,formatPicker,help,hud,multiplayer,connectionPicker,linkLabel} from '../game/ui.js';
+import {aimFromAxes, stickInput, createPositionSender, roomInviteURL, shareInvite} from '../game/main.js';
+import {menu,levelPicker,formatPicker,help,hud,multiplayer,connectionPicker,linkLabel,roomLobby} from '../game/ui.js';
 
 import {onlineMatch} from '../game/engine.js';
 
@@ -35,6 +35,31 @@ for(const singles of [true,false]){
 
 assert.match(multiplayer(),/#multijugador/);
 assert.match(multiplayer('#sala=abcd23'),/#sala=ABCD23/);
+assert.match(connectionPicker(),/^<details class="network-settings"><summary>.*Ajustes de conexión<\/summary>.*data-act="direct" aria-pressed="true"/);
+for(const singles of [true,false]){
+  const lobby=roomLobby(singles,'ABCD23');
+  assert.match(lobby,/ABCD23.*data-act="share".*Compartir sala.*data-act="copy".*Copiar enlace/);
+  assert.match(lobby,singles?/Singles · 1 vs 1/:/Dobles · 2 vs 2/);
+}
+const url=roomInviteURL('https://example.org/juego/?host=private#multijugador','ABCD23');
+assert.equal(url,'https://example.org/juego/#sala=ABCD23');
+assert.equal(roomInviteURL('https://example.org/','BAD!!!'),null);
+const shared=[],copies=[];
+const clipboard={writeText:async link=>copies.push(link)};
+const api={share:async data=>shared.push(data),clipboard};
+assert.equal(await shareInvite(url,true,api),'shared');
+assert.deepEqual(shared,[{title:'Arena Padel',url}]);
+const fail=name=>async()=>{throw Object.assign(new Error(),{name})};
+assert.equal(await shareInvite(url,true,{share:fail('AbortError'),clipboard}),'cancelled');
+assert.equal(await shareInvite(url,true,{share:fail('NotAllowedError'),clipboard},()=>false),'cancelled');
+assert.equal(copies.length,0);
+assert.equal(await shareInvite(url,false,api),'copied');
+assert.equal(await shareInvite(url,true,{clipboard}),'copied');
+assert.equal(await shareInvite(url,true,{...api,canShare:()=>false}),'copied');
+assert.equal(await shareInvite(url,true,{share:fail('NotAllowedError'),clipboard}),'copied');
+assert.equal(shared.length,1);
+assert.deepEqual(copies,[url,url,url,url]);
+assert.equal(await shareInvite(url,true,{}),'manual');
 assert.deepEqual(stickInput(.02,-.06),{x:0,y:0});
 assert.deepEqual(aimFromAxes(stickInput(0,0)),{aim:0,depth:0});
 assert.deepEqual(aimFromAxes(stickInput(.1,1)),{aim:0,depth:-1});

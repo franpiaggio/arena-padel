@@ -13,6 +13,7 @@ const icons={
  world:'M7 1h10v2h3v3h2v3h1v6h-1v3h-2v3h-3v2H7v-2H4v-3H2v-3H1V9h1V6h2V3h3zM11 4H9v7h6V4h-2v2h-2zM6 6H4v5h3V6zM17 6v5h3V6zM4 13v5h3v-5zM9 13v6h2v2h2v-2h2v-6zM17 13v5h3v-5z',
  play:'M5 3h3v2h3v2h3v2h3v2h3v2h-3v2h-3v2h-3v2H8v2H5z',
  link:'M9 3h12v13h-5v5H3V8h6zM11 5v3h5v6h3V5zM5 10v9h9v-9z',
+ share:'M11 1h2v2h2v2h2v2h2v2h-4V7h-2v9h-2V7H9v2H5V7h2V5h2V3h2zM3 11h5v2H6v7h12v-7h-2v-2h5v12H3z',
  trophy:'M6 2h12v2h5v7h-2v2h-4v2h-3v4h4v3H6v-3h4v-4H7v-2H3v-2H1V4h5zM3 6v4h3V6zM18 6v4h3V6z',
 }
 export function icon(k){
@@ -62,11 +63,22 @@ export function connectionNote(direct){
  return direct?'Compartís tu IP con tu rival. Si la conexión directa falla, se usa el servidor.':
    'Todo pasa por el servidor. Tu rival no ve tu IP.';
 }
-export function connectionPicker(direct){
- return '<div class="connection"><h3>Conexión</h3><div class="choice" role="group" aria-label="Conexión" aria-describedby="connection-note">'+
+export function connectionPicker(direct=true){
+ return '<details class="network-settings"><summary>'+icon('sliders')+'Ajustes de conexión</summary>'+
+   '<div class="connection"><div class="choice" role="group" aria-label="Conexión" aria-describedby="connection-note">'+
    '<button type="button" data-act="direct" aria-pressed="'+direct+'">Directa</button>'+
    '<button type="button" data-act="relay" aria-pressed="'+!direct+'">Servidor</button></div>'+
-   '<p id="connection-note" aria-live="polite">'+connectionNote(direct)+'</p></div>';
+   '<p id="connection-note" aria-live="polite">'+connectionNote(direct)+'</p></div></details>';
+}
+export function roomLobby(singles,code){
+ const info='<div class="setup invite"><p>Esperando a tu rival…</p>'+
+   '<div class="roomcode" aria-label="Código de sala">'+code+'</div>'+
+   '<p class="format-note">La invitación vence en 5 minutos.</p></div>';
+ const actions='<div class="actions">'+btn('share','Compartir sala','share','primary')+
+   btn('copy','Copiar enlace','link')+
+   '<div id="manual-invite" hidden><label for="invite-url">Copiá el enlace para compartirlo</label>'+
+   '<input id="invite-url" type="text" readonly></div>'+link('multi','Cancelar')+'</div>';
+ return modal(singles?'Singles · 1 vs 1':'Dobles · 2 vs 2',info+actions,'multi');
 }
 export function linkLabel({mode,ms}){
  if(mode==='connecting')return 'Conectando…';

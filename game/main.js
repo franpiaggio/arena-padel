@@ -4,7 +4,7 @@ import {createCharges} from './charge.js';
 import {createCinematic} from './cinematic.js';
 import {match, tick, press, rush, clamp, onlineMatch, exchange, receive, positions, motion, takeOnlineShot, SPECIAL_COST, RUSH_COST, canSuper} from './engine.js';
 import {openRoom} from './rooms.js';
-import {DEFAULT_QUICK_LEVEL,menu,levelPicker,btn,link,modal,help,hud,util,movement,multiplayer,formatPicker,connectionPicker,connectionNote,linkLabel} from './ui.js';
+import {DEFAULT_QUICK_LEVEL,menu,levelPicker,btn,link,modal,help,hud,util,movement,multiplayer,formatPicker,connectionPicker,connectionNote,linkLabel,roomLobby} from './ui.js';
 
 const blank=()=>[{x:0,y:0},{x:0,y:0}];
 // Use the full width and depth of the target even on a round thumbstick.
@@ -43,6 +43,29 @@ export function createPositionSender(){
  };
 }
 
+// An invitation contains only the public room code, never the host ticket or page parameters.
+export function roomInviteURL(href,code){
+ if(!/^[A-HJ-NP-Z2-9]{6}$/.test(code))return null;
+ const {origin,pathname}=new URL(href);
+ return origin+pathname+'#sala='+code;
+}
+export async function shareInvite(url,share,api=navigator,isActive=()=>true){
+ const data={title:'Arena Padel',url};
+ if(share&&typeof api.share==='function'){
+  try{
+   if(!api.canShare||api.canShare(data)){
+    await api.share(data);
+    return 'shared';
+   }
+  }catch(error){
+   // Closing the native share sheet should leave the clipboard alone.
+   if(error?.name==='AbortError'||error?.name==='InvalidStateError')return 'cancelled';
+  }
+ }
+ if(!isActive())return 'cancelled';
+ try{await api.clipboard.writeText(url);return 'copied'}catch{return 'manual'}
+}
+
 export function mount(root, { localRooms = false } = {}){
  const $=q=>root.querySelector(q);
  const screen=$('#screen'),tools=$('#tools'),board=$('#hud'),canvas=$('#court'),status=$('#status');
@@ -59,9 +82,9 @@ export function mount(root, { localRooms = false } = {}){
   const badge=$('#route');
   if(!badge||!linkState)return;
   badge.dataset.route=linkState.mode;
-  badge.textContent=linkLabel(linkState);
-  badge.title=linkState.mode==='connecting'?'Buscando conexión directa':
-    linkState.mode==='direct'?'Ida y vuelta hasta tu rival':'Ida y vuelta hasta el servidor';
+  badge.textContent=Number.isFinite(linkState.ms)?Math.round(linkState.ms)+' ms':'';
+  const detail=$('#pause-route');
+  if(detail)detail.textContent=linkLabel(linkState);
  }
  let buttons=touch||innerWidth<710;
  let cup=false,cupStage=0,singles=false;
@@ -164,7 +187,9 @@ export function mount(root, { localRooms = false } = {}){
   if(!game||game.phase==='end')return;
   paused=true;cancelWake();
   if(!fromPeer&&room)room.send({kind:'pause',value:true});
-  show('pause',modal('Pausa',movement(assists,twoPlayers()?2:1)+btn('resume','Seguir jugando','play','primary')+btn('help','Cómo jugar','help')+(room?'':btn('restart','Reiniciar'))+(buttons&&mode==='local'?link('pausesound',sfx.muted?'Activar sonido':'Silenciar',sfx.muted?'mute':'sound'):'')+link('home','Salir al menú'),'resume',fromPeer?'<p>Tu rival pausó la partida.</p>':''))
+  const info=(fromPeer?'<p>Tu rival pausó la partida.</p>':'')+(room?'<p id="pause-route"></p>':'');
+  show('pause',modal('Pausa',movement(assists,twoPlayers()?2:1)+btn('resume','Seguir jugando','play','primary')+btn('help','Cómo jugar','help')+(room?'':btn('restart','Reiniciar'))+(buttons&&mode==='local'?link('pausesound',sfx.muted?'Activar sonido':'Silenciar',sfx.muted?'mute':'sound'):'')+link('home','Salir al menú'),'resume',info));
+  if(room)drawLink();
  }
  function resume(fromPeer=false){
   if(!game||game.phase==='end')return;
@@ -187,10 +212,10 @@ export function mount(root, { localRooms = false } = {}){
  function join(prefill=''){
   const input='<input id="code" name="code" maxlength="6" inputmode="text" autocapitalize="characters" spellcheck="false" autocomplete="off" placeholder="CÓDIGO" aria-label="Código de sala">';
   const form='<div class="setup"><label class="format-note" for="code">Código de seis caracteres</label>'+input+movement(assists)+'</div>'+
-    '<div class="actions">'+connectionPicker(direct)+btn('enter','Conectar','world','primary')+'</div>';
-  show('join',modal('Unirme a sala',form,'multi'));
+    '<div class="actions">'+connectionPicker(direct)+btn('enter',prefill?'Entrar a la sala':'Conectar','world','primary')+'</div>';
+  show('join',modal(prefill?'Invitación':'Unirme a sala',form,'multi'));
   $('#code').value=prefill;
-  if(!touch)$('#code').focus();
+  if(!touch)$(prefill?'[data-act="enter"]':'#code').focus();
  }
  function connect(id){
   if(id&&!/^[A-HJ-NP-Z2-9]{6}$/.test(id)){toast('Revisá el código de seis caracteres.');return}
@@ -201,8 +226,9 @@ export function mount(root, { localRooms = false } = {}){
    singles,direct,
    onLink({mode,ms}){linkState={mode,ms};if(game)game.peerRttMs=mode==='direct'?ms:0;drawLink()},
    onCode(c){
+    if(!roomInviteURL(location.href,c)){multi();toast('No se pudo crear la invitación.');return}
     code=c;
-    show('waiting',modal(singles?'Singles · 1 vs 1':'Dobles · 2 vs 2','<div class="roomcode">'+c+'</div><p>Esperando a tu rival…</p>'+btn('copy','Copiar enlace','link','primary')+link('multi','Cancelar'),'multi','<p>Compartí el enlace o el código. La sala vence en 5 minutos.</p>'))
+    show('waiting',roomLobby(singles,c));
    },
    onOpen(roomSingles){singles=!!roomSingles;start('online')},
    onMessage(msg,meta){
@@ -260,9 +286,11 @@ export function mount(root, { localRooms = false } = {}){
    case 'doubles':case 'singles':{
     if(singles===(id==='singles'))break;
     const keyboard=document.activeElement?.matches(':focus-visible');
+    const settingsOpen=$('.network-settings')?.open;
     singles=id==='singles';
     if(at==='solo'){quickSingles=singles;saveQuick()}
     setup(at);
+    if(settingsOpen)$('.network-settings').open=true;
     if(keyboard)$('[data-act="'+id+'"]')?.focus({preventScroll:true});
     break;
    }
@@ -283,11 +311,20 @@ export function mount(root, { localRooms = false } = {}){
    case 'create':connect('');break;
    case 'join':join();break;
    case 'enter':{let str=$('#code').value.trim().toUpperCase();if(str.length!==6){toast('Ingresá los seis caracteres.');return}connect(str);break}
-   case 'copy':{
-    const url=new URL(location.href);url.search='';url.hash='sala='+code;
-    try{await navigator.clipboard.writeText(url.href);toast('Enlace copiado')}catch{
-     if(navigator.share)navigator.share({url:url.href,title:'Arena Padel'}).catch(()=>{});else toast('Compartí el código '+code)
-    }break;
+   case 'share':case 'copy':{
+    if(!room||guest||at!=='waiting'||!code)return;
+    const current=room,url=roomInviteURL(location.href,code);
+    if(!url)return;
+    const isActive=()=>current===room&&at==='waiting'&&!cleanup.signal.aborted;
+    const result=await shareInvite(url,id==='share',navigator,isActive);
+    if(!isActive())return;
+    if(result==='copied')toast(id==='share'?'Enlace copiado para compartir':'Enlace copiado');
+    if(result==='manual'){
+     $('#manual-invite').hidden=false;
+     const input=$('#invite-url');
+     input.value=url;input.focus();input.select();
+    }
+    break;
    }
   }
  }
@@ -540,11 +577,18 @@ export function mount(root, { localRooms = false } = {}){
   }
   frame=requestAnimationFrame(loop)
  }
- const invite=location.hash.match(/^#sala=([A-HJ-NP-Z2-9]{6})$/i);
+ function openInvite(){
+  if(game||room)return;
+  const invite=location.hash.match(/^#sala=([A-HJ-NP-Z2-9]{6})$/i);
+  if(location.hash==='#multijugador')multi();
+  else if(invite&&localRooms)join(invite[1].toUpperCase());
+  else if(invite)return multi();
+  else return;
+  history.replaceState(null,'',location.pathname+location.search);
+ }
  home();
- if(location.hash==='#multijugador'){multi();history.replaceState(null,'',location.pathname+location.search)}
- else if(invite && !localRooms) multi();
- else if(invite){join(invite[1].toUpperCase());history.replaceState(null,'',location.pathname+location.search)}
+ openInvite();
+ on(window,'hashchange',openInvite);
  frame=requestAnimationFrame(loop);
  return ()=>{cancelWake();cancelAnimationFrame(frame);cleanup.abort();observe.disconnect();room?.close();sfx.destroy();clearTimeout(timer)}
 }
